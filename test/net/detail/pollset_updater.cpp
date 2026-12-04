@@ -145,7 +145,7 @@ struct uring_pollset_updater_test : public ::testing::Test {
   uring_pollset_updater_test() {
     auto [reader, writer] = UNPACK_EXPRESSION(make_pipe());
     pipe_writer = writer;
-    updater = std::make_unique<uring_pollset_updater>(reader, &mpx);
+    updater = util::make_intrusive<uring_pollset_updater>(reader, &mpx);
   }
 
   void SetUp() override {
@@ -162,7 +162,8 @@ struct uring_pollset_updater_test : public ::testing::Test {
 
   socket_guard<pipe_socket> pipe_writer;
   uring_multiplexer_mock mpx;
-  std::unique_ptr<uring_pollset_updater> updater;
+  // Pending submissions share the ownership of the updater
+  util::intrusive_ptr<uring_pollset_updater> updater;
 };
 
 } // namespace

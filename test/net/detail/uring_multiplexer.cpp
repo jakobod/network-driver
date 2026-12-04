@@ -288,4 +288,36 @@ TEST_F(uring_multiplexer_test, multiple_timeouts) {
   EXPECT_EQ(state.handled_timeouts, expected_result);
 }
 
+TEST_F(uring_multiplexer_test, more_submissions_than_ring_entries) {
+  auto sockets = UNPACK_EXPRESSION(make_stream_socket_pair());
+  auto mgr = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx,
+                                                        state);
+  for (int i = 0; i < 100; ++i) {
+    ASSERT_TRUE(mpx.submit_poll_read(*mgr).first);
+  }
+  close(sockets.second);
+}
+
+TEST_F(uring_multiplexer_test, releases_managers_on_destruction) {
+  auto sockets = UNPACK_EXPRESSION(make_stream_socket_pair());
+  const socket_guard guard{sockets.second};
+  ASSERT_TRUE(nonblocking(guard.get(), true));
+  {
+    detail::uring_multiplexer other;
+    auto factory = [](net::socket,
+                      detail::uring_multiplexer*) -> detail::uring_manager_ptr {
+      return nullptr;
+    };
+    ASSERT_EQ(other.init(std::move(factory), cfg), util::none);
+    other.set_thread_id(std::this_thread::get_id());
+    other.add(util::make_intrusive<dummy_socket_manager>(sockets.first, &other,
+                                                         state),
+              operation::read);
+    ASSERT_EQ(other.poll_once(false), util::none);
+  }
+  // The peer must notice that the connection has been closed
+  util::byte_array<1> buf;
+  EXPECT_EQ(read(guard.get(), buf), 0);
+}
+
 #endif

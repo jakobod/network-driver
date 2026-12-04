@@ -33,6 +33,7 @@
 #include "util/logger.hpp"
 
 #include <algorithm>
+#include <list>
 #include <ranges>
 #include <sys/socket.h>
 #include <sys/uio.h>
@@ -55,6 +56,10 @@ struct datagram {
     msg_.msg_iov = &iov_;
     msg_.msg_iovlen = 1;
   }
+
+  // msg_ points to other members
+  datagram(const datagram&) = delete;
+  datagram& operator=(const datagram&) = delete;
 
   void resize(std::size_t new_size) {
     buf_.resize(new_size);
@@ -85,11 +90,11 @@ struct datagram {
 template <class ManagerBase, class NextLayer>
 class datagram_transport : public transport_base, public ManagerBase {
 protected:
-  // TODO Possibly add querying the MTU from the socket?
-  static constexpr std::size_t max_datagram_size = 548;
+  /// Maximum payload of a UDP datagram, i.e., received data is never truncated
+  static constexpr std::size_t max_datagram_size = 65'507;
 
 public:
-  using write_queue_type = std::deque<datagram>;
+  using write_queue_type = std::list<datagram>;
 
   /// @brief Constructs a stream transport layer.
   /// @param handle The stream socket for this connection.
@@ -100,6 +105,7 @@ public:
                      Args&&... args)
     : ManagerBase{handle, mpx}, next_layer_{std::forward<Args>(args)...} {
     LOG_DEBUG("Creating datagram_transport with ", NET_ARG2("id", handle.id));
+    read_buffer_.resize(max_datagram_size);
   }
 
   /// @brief Initializes the transport with configuration.
@@ -107,7 +113,8 @@ public:
   /// @param cfg The configuration object.
   /// @return An error if initialization fails, success otherwise.
   util::error init(const util::config& cfg) override {
-    LOG_DEBUG("init datagram_transport with ", NET_ARG2("socket", handle().id));
+    LOG_DEBUG("init datagram_transport with ",
+              NET_ARG2("socket", manager_base::handle().id));
     if (auto err = ManagerBase::init(cfg)) {
       return err;
     }
@@ -125,13 +132,9 @@ public:
 
   // -- transport_base API -----------------------------------------------------
 
-  void configure_next_read(receive_policy policy) noexcept override {
-    LOG_DEBUG("Configuring next read on ", NET_ARG2("socket", handle().id),
-              ": ", NET_ARG(min_read_size_), ", ",
-              NET_ARG2("max_read_size_", policy.max_size));
-    received_ = 0;
-    min_read_size_ = policy.min_size;
-    read_buffer_.resize(policy.max_size);
+  /// @brief Has no effect, datagrams are always received as a whole.
+  void configure_next_read(receive_policy) noexcept override {
+    // nop
   }
 
   // -- datagram_transport specific API ----------------------------------------
@@ -158,18 +161,14 @@ protected:
                                               : manager_result::error;
     } else {
       LOG_DEBUG("Read ", read_res, " bytes from ",
-                NET_ARG2("socket", handle().id));
-      received_ += read_res;
-      if (received_ >= min_read_size_) {
-        const auto consume_result = next_layer_.consume(
-          *this, util::const_byte_span{read_buffer_.buf_.data(), received_},
-          ep);
-        if (consume_result == manager_result::error) {
-          return manager_result::error;
-        }
-        received_ = 0;
-      }
-      return manager_result::ok;
+                NET_ARG2("socket", manager_base::handle().id));
+      const auto consume_result = next_layer_.consume(
+        *this,
+        util::const_byte_span{read_buffer_.buf_.data(),
+                              static_cast<std::size_t>(read_res)},
+        ep);
+      return (consume_result == manager_result::error) ? manager_result::error
+                                                       : manager_result::ok;
     }
   }
 
@@ -180,18 +179,13 @@ protected:
         it->currently_submitted_ = false;
         return std::make_pair(manager_result::temporary_error,
                               write_queue_.end());
-      } else {
-        return std::make_pair(manager_result::error, write_queue_.end());
       }
+      // Only concerns this datagram, the socket is still usable for other peers
+      LOG_WARNING("Dropping datagram to ", to_string(it->ep_), ": ",
+                  last_socket_error_as_string());
     }
     LOG_DEBUG("Wrote ", write_res, " bytes to ",
-              NET_ARG2("socket", handle().id));
-
-    if (static_cast<std::size_t>(write_res) < it->buf_.size()) {
-      LOG_ERROR("Datagram with ", NET_ARG(it->id_),
-                " was not written completely");
-      return std::make_pair(manager_result::error, write_queue_.end());
-    }
+              NET_ARG2("socket", manager_base::handle().id));
     num_enqueued_bytes_ -= it->buf_.size();
     it->buf_.clear();
     transport_base::return_buffer(std::move(it->buf_));
@@ -219,10 +213,7 @@ protected:
 
   /// @brief Returns the buffer space available for reading.
   /// @return A span of the available buffer space.
-  util::byte_span read_buffer() noexcept {
-    return std::span{read_buffer_.buf_.data() + received_,
-                     read_buffer_.buf_.size() - received_};
-  }
+  util::byte_span read_buffer() noexcept { return read_buffer_.buf_; }
 
   datagram& dgram() noexcept { return read_buffer_; }
 
@@ -231,14 +222,10 @@ protected:
 protected:
   NextLayer next_layer_;
 
-  size_t received_{0};
-  size_t written_{0};
-  size_t min_read_size_{0};
-
   size_t num_enqueued_bytes_{0};
 
   datagram read_buffer_;
-  mutable std::deque<datagram> write_queue_;
+  mutable write_queue_type write_queue_;
 };
 
 template <class ManagerBase, class NextLayer>
@@ -256,13 +243,9 @@ public:
   /// @brief Handles incoming connection on read event (epoll/kqueue).
   manager_result handle_read_event() override {
     LOG_TRACE();
-    LOG_DEBUG("handle read_event on ", NET_ARG2("socket", handle().id));
+    LOG_DEBUG("handle read_event on ",
+              NET_ARG2("socket", manager_base::handle().id));
     for (size_t i = 0; i < base::max_consecutive_reads_; ++i) {
-      auto read_buffer = base::read_buffer();
-      if (read_buffer.size() == 0) {
-        LOG_WARNING("Datagram read_buffer has size 0");
-        return manager_result::ok;
-      }
       const auto read_res = read(base::template handle<udp_datagram_socket>(),
                                  base::read_buffer());
       const auto verdict = base::handle_read_result(read_res.first,
@@ -277,7 +260,8 @@ public:
   /// @brief Handles incoming connection on read event (epoll/kqueue).
   manager_result handle_write_event() override {
     LOG_TRACE();
-    LOG_DEBUG("handle write_event on ", NET_ARG2("socket", handle().id));
+    LOG_DEBUG("handle write_event on ",
+              NET_ARG2("socket", manager_base::handle().id));
     size_t num_consecutive_writes = 0;
     do {
       // Trigger the next layers to generate some data to write
@@ -340,7 +324,7 @@ public:
                                    std::uint64_t id) override {
     LOG_TRACE();
     LOG_DEBUG("Handling ", NET_ARG(op), " with ", NET_ARG(res), " on ",
-              NET_ARG2("handle", handle().id));
+              NET_ARG2("handle", manager_base::handle().id));
     switch (op) {
       case operation::read: {
         // the recvmsg submission only submits the sockaddr_in struct in the
@@ -409,8 +393,6 @@ private:
     }
     return manager_result::ok;
   }
-
-  std::vector<msghdr> msghdrs_;
 };
 
 template <class NextLayer>

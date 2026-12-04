@@ -62,16 +62,6 @@ public:
     /// @param shortform The character to compare with.
     /// @return True if this option has the specified short form.
     bool operator==(char shortform) const noexcept;
-
-    /// @brief Less-than comparison with another option.
-    /// @param other The option to compare with.
-    /// @return True if this option is less than the other.
-    bool operator<(const option& other) const noexcept;
-
-    /// @brief Greater-than comparison with another option.
-    /// @param other The option to compare with.
-    /// @return True if this option is greater than the other.
-    bool operator>(const option& other) const noexcept;
   };
 
   /// @brief Type alias for span of command-line arguments.
@@ -81,7 +71,7 @@ private:
   // -- Private member types ---------------------------------------------------
 
   /// @brief A set of options with equality-based comparison.
-  using option_set = std::set<option, std::not_equal_to<>>;
+  using option_list = std::vector<option>;
   /// @brief A vector of strings for argument values.
   using string_list = std::vector<std::string>;
   /// @brief Map from option ID to argument values.
@@ -190,7 +180,7 @@ private:
   arg_span parse_shortform_opt(std::string_view opt, arg_span args);
 
   /// @brief The set of registered options.
-  option_set options_;
+  option_list options_;
   /// @brief The program name extracted from argv[0].
   std::string program_name_;
   /// @brief Map of parsed option IDs to their argument values.

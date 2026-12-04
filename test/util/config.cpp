@@ -136,3 +136,19 @@ TEST(config, parse) {
   EXPECT_EQ(*cfg.get<std::int64_t>("test.key3"), std::int64_t{123456789});
   EXPECT_EQ(*cfg.get<double>("test.key4"), 42.69);
 }
+
+TEST(config, parse_negative_numbers) {
+  const temp_file file{"/tmp/config_negative.cfg", "a = -5\nb = -1.5\n"};
+  util::config cfg;
+  ASSERT_NO_THROW(cfg.parse(file.path_));
+  ASSERT_TRUE(cfg.has_entry<std::int64_t>("a"));
+  EXPECT_EQ(*cfg.get<std::int64_t>("a"), -5);
+  ASSERT_TRUE(cfg.has_entry<double>("b"));
+  EXPECT_EQ(*cfg.get<double>("b"), -1.5);
+}
+
+TEST(config, parse_unbalanced_scope) {
+  const temp_file file{"/tmp/config_unbalanced.cfg", "}\n"};
+  util::config cfg;
+  EXPECT_ANY_THROW(cfg.parse(file.path_));
+}

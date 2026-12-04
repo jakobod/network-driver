@@ -52,7 +52,7 @@ util::error_or<v4_endpoint> parse_v4_endpoint(std::string_view str) {
 }
 
 sockaddr_in to_sockaddr_in(const v4_endpoint& ep) {
-  sockaddr_in saddr;
+  sockaddr_in saddr{};
   saddr.sin_addr.s_addr = ep.address().bits();
   saddr.sin_port = htons(ep.port());
   saddr.sin_family = AF_INET;

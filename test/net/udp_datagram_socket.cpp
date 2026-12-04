@@ -60,3 +60,15 @@ TEST_F(udp_datagram_socket_test, write) {
   ASSERT_TRUE(std::equal(recv_buffer.begin(), recv_buffer.end(), data.begin()));
   EXPECT_EQ(ep, src_ep);
 }
+
+TEST_F(udp_datagram_socket_test, binds_to_requested_port) {
+  std::uint16_t free_port = 0;
+  {
+    auto [sock, port] = UNPACK_EXPRESSION(make_udp_datagram_socket(0));
+    auto guard = net::make_socket_guard(sock);
+    free_port = port;
+  }
+  auto [sock, port] = UNPACK_EXPRESSION(make_udp_datagram_socket(free_port));
+  auto guard = net::make_socket_guard(sock);
+  EXPECT_EQ(port, free_port);
+}

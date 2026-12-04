@@ -79,3 +79,12 @@ TEST(intrusive_ptr_test, release) {
   raw_ptr->deref();
   EXPECT_TRUE(deleted);
 }
+
+TEST(intrusive_ptr_test, self_assignment) {
+  bool deleted = false;
+  auto ptr = util::make_intrusive<dummy_obj>(deleted);
+  const auto& same = ptr;
+  ptr = same;
+  ASSERT_FALSE(deleted);
+  EXPECT_EQ(ptr->ref_count(), 1);
+}

@@ -87,10 +87,12 @@ public:
   /// @param new_ptr The new raw pointer to manage.
   /// @param add_ref Whether to increment the reference count (default: true).
   void reset(T* new_ptr = nullptr, bool add_ref = true) noexcept {
-    if (ptr_) {
-      ptr_->deref();
-    }
+    // Deref last, the new object may (only) be kept alive by the old one
+    auto* old_ptr = ptr_;
     set_ptr(new_ptr, add_ref);
+    if (old_ptr) {
+      old_ptr->deref();
+    }
   }
 
   /// @brief Swaps pointers with another intrusive_ptr.

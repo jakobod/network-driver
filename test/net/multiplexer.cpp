@@ -237,3 +237,79 @@ TEST_F(multiplexer_test, multiple_timeouts_at_once) {
 
 // TODO: Implement test that checks pipe-reading and  writing for adding and
 // removing socket_managers from the pollset.
+
+TEST_F(multiplexer_test, timeouts_at_the_same_time) {
+  const std::vector<uint64_t> expected_result{0, 1, 2};
+  auto sockets = UNPACK_EXPRESSION(make_stream_socket_pair());
+  auto mgr = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx,
+                                                        state);
+  mpx.add(mgr, operation::read);
+  const auto when = std::chrono::steady_clock::now() + 1ms;
+  for (const auto id : expected_result) {
+    EXPECT_EQ(mgr->set_timeout_at(when), id);
+  }
+  std::this_thread::sleep_for(5ms);
+  poll_until([] { return false; });
+  EXPECT_EQ(state.handled_timeouts, expected_result);
+  close(sockets.second);
+}
+
+TEST_F(multiplexer_test, timeout_of_removed_manager) {
+  auto sockets = UNPACK_EXPRESSION(make_stream_socket_pair());
+  auto mgr = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx,
+                                                        state);
+  mpx.add(mgr, operation::read);
+  mgr->set_timeout_in(50ms);
+  close(sockets.second);
+  ASSERT_TRUE(poll_until(
+    [&] { return mpx.num_socket_managers() == default_num_socket_managers; }));
+  std::this_thread::sleep_for(60ms);
+  EXPECT_NO_THROW(EXPECT_EQ(mpx.poll_once(false), util::none));
+  EXPECT_TRUE(state.handled_timeouts.empty());
+}
+
+TEST_F(multiplexer_test, reads_again_after_writing) {
+  const socket_guard guard{connect_to_mpx()};
+  enable_register_for_writing();
+  ASSERT_TRUE(poll_until([this] {
+    return (mpx.num_socket_managers() == (default_num_socket_managers + 1));
+  }));
+  util::byte_array<1024> buf;
+  for (int i = 0; i < 3; ++i) {
+    state.read_event_handled = false;
+    state.write_event_handled = false;
+    ASSERT_TRUE(write_all(guard.get(), buf));
+    ASSERT_TRUE(poll_until([this] {
+      return has_handled_read_event() && has_handled_write_event();
+    }));
+    ASSERT_TRUE(read_all(guard.get(), buf));
+  }
+}
+
+TEST_F(multiplexer_test, reads_data_sent_before_disconnect) {
+  {
+    const socket_guard guard{connect_to_mpx()};
+    ASSERT_TRUE(poll_until([this] {
+      return (mpx.num_socket_managers() == (default_num_socket_managers + 1));
+    }));
+    util::byte_array<1024> buf;
+    ASSERT_TRUE(write_all(guard.get(), buf));
+  }
+  EXPECT_TRUE(poll_until([this] {
+    return (mpx.num_socket_managers() == default_num_socket_managers);
+  }));
+  EXPECT_TRUE(has_handled_read_event());
+}
+
+TEST_F(multiplexer_test, keeps_its_own_config) {
+  multiplexer other;
+  auto cfg = std::make_unique<util::config>();
+  cfg->add_config_entry("key", std::int64_t{42});
+  auto factory = [this](net::socket handle, detail::multiplexer_base* mpx) {
+    return util::make_intrusive<dummy_socket_manager>(handle, mpx, state);
+  };
+  ASSERT_EQ(other.init(std::move(factory), *cfg), util::none);
+  EXPECT_NE(std::addressof(other.cfg()), cfg.get());
+  cfg.reset();
+  EXPECT_EQ(other.cfg().get_or("key", std::int64_t{0}), 42);
+}

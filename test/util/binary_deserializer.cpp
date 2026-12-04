@@ -15,9 +15,11 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 using namespace util;
 
@@ -189,4 +191,15 @@ TEST(binary_deserializer, vector) {
   deserializer(buf);
   ASSERT_EQ(buf.size(), expected_result.size());
   ASSERT_TRUE(std::equal(buf.begin(), buf.end(), expected_result.begin()));
+}
+
+TEST(binary_deserializer, rejects_impossible_container_size) {
+  byte_buffer buf(sizeof(std::size_t));
+  const std::size_t size = std::size_t{1} << 40;
+  std::memcpy(buf.data(), &size, sizeof(size));
+  std::vector<std::uint8_t> result;
+  binary_deserializer deserializer{buf};
+  EXPECT_THROW(deserializer(result), std::runtime_error);
+  // The container must not be resized based on unchecked input
+  EXPECT_TRUE(result.empty());
 }

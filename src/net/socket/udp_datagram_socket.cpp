@@ -34,7 +34,7 @@ make_udp_datagram_socket(std::uint16_t port) {
   }
   LOG_DEBUG("Created new socket with ", NET_ARG2("id", sock.id));
   auto guard = make_socket_guard(sock);
-  if (auto err = bind(sock, v4_endpoint{v4_address::any, htons(port)})) {
+  if (auto err = bind(sock, v4_endpoint{v4_address::any, port})) {
     return err;
   }
   auto res = net::port_of(*guard);
@@ -59,7 +59,7 @@ ptrdiff_t write(udp_datagram_socket hdl, util::const_byte_span buf,
 udp_read_result read(udp_datagram_socket hdl, util::byte_span buf) {
   LOG_DEBUG("Reading ", buf.size(), " bytes from udp_datagram_socket with ",
             NET_ARG2("fd", hdl.id));
-  sockaddr_in source_addr;
+  sockaddr_in source_addr{};
   socklen_t size = sizeof(sockaddr_in);
   auto res = recvfrom(hdl.id, reinterpret_cast<void*>(buf.data()), buf.size(),
                       no_sigpipe_io_flag,

@@ -30,9 +30,6 @@ class uri;
 
 // -- structs ------------------------------------------------------------------
 
-/// @brief Forward declaration of application protocol interface.
-struct application;
-
 /// @brief Forward declaration of datagram socket class.
 struct datagram_socket;
 

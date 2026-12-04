@@ -8,43 +8,36 @@
 
 #pragma once
 
-#include "net/fwd.hpp"
-#include "util/fwd.hpp"
+#include "net/manager_result.hpp"
+
+#include "util/byte_span.hpp"
+#include "util/config.hpp"
+#include "util/error.hpp"
+
+#include <concepts>
+#include <cstdint>
 
 namespace net {
 
-/// @brief Interface for application-level protocol implementations.
-/// Defines the contract for custom protocol handlers that operate above
-/// the transport layer, handling data production and consumption.
-struct application {
-  /// @brief Virtual destructor for proper cleanup in derived classes.
-  virtual ~application() = default;
-
-  /// @brief Initializes the application layer with configuration.
-  /// @param cfg The configuration object containing application settings.
-  /// @return An error if initialization fails, success otherwise.
-  virtual util::error init(const util::config& cfg) = 0;
-
-  /// @brief Checks if the application has more data to send.
-  /// @return True if there is pending data waiting to be transmitted.
-  virtual bool has_more_data() = 0;
-
-  /// @brief Produces and sends more application data.
-  /// Called when the transport is ready to accept more bytes.
-  /// @return The result of the produce operation (ok, done, or error).
-  virtual manager_result produce() = 0;
-
-  /// @brief Consumes and processes received data.
-  /// Called when data arrives from the remote peer via the transport.
-  /// @param bytes The received data to process.
-  /// @return The result of consumption (ok, done, or error).
-  virtual manager_result consume(util::const_byte_span bytes) = 0;
-
-  /// @brief Handles an application-level timeout.
-  /// Called when a timer previously registered by the application expires.
-  /// @param id The timeout identifier that triggered.
-  /// @return The result of timeout handling (ok, done, or error).
-  virtual manager_result handle_timeout(uint64_t id) = 0;
+/// @brief Models an application that can be stacked on a stream transport.
+/// @tparam App The application type.
+/// @tparam Parent The layer below the application, i.e., the type that is
+/// passed as `parent` to the member functions.
+template <class App, class Parent>
+concept application = requires(App& app, const App& const_app, Parent& parent,
+                               const util::config& cfg,
+                               util::const_byte_span data,
+                               std::uint64_t timeout_id) {
+  /// Initializes the application with parent context and configuration.
+  { app.init(parent, cfg) } -> std::same_as<util::error>;
+  /// Prepares data to be written to the network.
+  { app.produce(parent) } -> std::same_as<manager_result>;
+  /// Indicates if more data is available to produce.
+  { const_app.has_more_data() } noexcept -> std::same_as<bool>;
+  /// Processes data received from the network.
+  { app.consume(parent, data) } -> std::same_as<manager_result>;
+  /// Handles timeout events with the given timeout ID.
+  { app.handle_timeout(parent, timeout_id) } -> std::same_as<manager_result>;
 };
 
 } // namespace net

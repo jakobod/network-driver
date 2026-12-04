@@ -27,10 +27,16 @@ bool is_bool(const std::string_view value) {
   return (value == "true") || (value == "false");
 }
 
+/// @brief Removes the leading minus of a number
+std::string_view remove_sign(std::string_view value) {
+  return value.starts_with('-') ? value.substr(1) : value;
+}
+
 /// @brief Checks wether the value encodes a double value
 /// @param value  The string to check
 /// @returns true in case the string encodes a double value, false otherwise
-bool is_double(const std::string_view value) {
+bool is_double(std::string_view value) {
+  value = remove_sign(value);
   if (std::count(value.begin(), value.end(), '.') != 1) {
     return false;
   }
@@ -42,8 +48,9 @@ bool is_double(const std::string_view value) {
 /// @brief Checks wether the value encodes an integer value
 /// @param value  The string to check
 /// @returns true in case the string encodes an integer value, false otherwise
-bool is_integer(const std::string_view value) {
-  if (std::count(value.begin(), value.end(), '.') != 0) {
+bool is_integer(std::string_view value) {
+  value = remove_sign(value);
+  if (value.empty() || (std::count(value.begin(), value.end(), '.') != 0)) {
     return false;
   }
   return std::all_of(value.begin(), value.end(),
@@ -109,6 +116,10 @@ dictionary parse_file(const std::string& config_path) {
       prefix_lengths.push(new_scope.size());
       prefix.append(new_scope);
     } else if (line.find('}') != std::string::npos) {
+      if (prefix_lengths.empty()) {
+        throw util::exception{util::error_code::parser_error,
+                              "Unexpected '}' in config"};
+      }
       prefix.resize(prefix.size() - prefix_lengths.top());
       prefix_lengths.pop();
     } else {

@@ -68,7 +68,7 @@ public:
 
 protected:
   bool buffer_cache_has_space() const noexcept {
-    return buffer_cache_.size() < max_enqueued_bytes_;
+    return buffer_cache_.size() < max_cached_write_buffers_;
   }
 
   size_t max_consecutive_fetches_ = 10;

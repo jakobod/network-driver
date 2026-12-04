@@ -60,3 +60,9 @@ TEST(format_test, join_string) {
   const auto res = util::join(parts, '-');
   ASSERT_EQ(expected, res);
 }
+
+TEST(format_test, arguments_are_inserted_verbatim) {
+  EXPECT_EQ(util::format("open {0} failed", "/tmp/$&_$1"),
+            "open /tmp/$&_$1 failed");
+  EXPECT_EQ(util::format("{0} / {1}", "a{1}b", "X"), "a{1}b / X");
+}

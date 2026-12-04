@@ -31,6 +31,8 @@
 #include <ranges>
 #include <thread>
 
+#include <sys/socket.h>
+
 using namespace net;
 
 namespace {
@@ -152,9 +154,55 @@ TEST_F(event_stream_transport_test, handle_write_event) {
     received += read_res;
   }
   ASSERT_EQ(received, data_buffer.size());
-  EXPECT_EQ(memcmp(data_buffer.data(), this->received.data(),
-                   this->received.size()),
+  EXPECT_EQ(buf, data_buffer);
+}
+
+TEST_F(event_stream_transport_test, partial_writes) {
+  data = {}; // Only the explicitly enqueued data should be sent
+  const int send_buffer_size = 4096;
+  ASSERT_EQ(setsockopt(sockets.first.id, SOL_SOCKET, SO_SNDBUF,
+                       &send_buffer_size, sizeof(send_buffer_size)),
             0);
+  util::byte_buffer expected;
+  for (int i = 1; i <= 5; ++i) {
+    const util::byte_buffer part(20'000, static_cast<std::byte>(i));
+    expected.insert(expected.end(), part.begin(), part.end());
+    mgr.enqueue(part);
+  }
+  util::byte_buffer result;
+  util::byte_array<3000> buf;
+  for (int i = 0; (i < 10'000) && (result.size() < expected.size()); ++i) {
+    ASSERT_NE(mgr.handle_write_event(), manager_result::error);
+    const auto res = read(sockets.second, buf);
+    if (res > 0) {
+      result.insert(result.end(), buf.begin(), buf.begin() + res);
+    }
+  }
+  EXPECT_TRUE(result == expected);
+}
+
+TEST_F(event_stream_transport_test, many_small_buffers) {
+  data = {};
+  // More buffers than can be passed to a single writev call
+  static constexpr std::size_t num_buffers = 3000;
+  const util::byte_array<1> byte{std::byte{42}};
+  for (std::size_t i = 0; i < num_buffers; ++i) {
+    mgr.enqueue(byte);
+  }
+  std::size_t num_received = 0;
+  util::byte_array<4096> buf;
+  for (int i = 0; (i < 100) && (num_received < num_buffers); ++i) {
+    ASSERT_NE(mgr.handle_write_event(), manager_result::error);
+    const auto res = read(sockets.second, buf);
+    num_received += (res > 0) ? res : 0;
+  }
+  EXPECT_EQ(num_received, num_buffers);
+}
+
+TEST_F(event_stream_transport_test, enqueue_empty_buffer) {
+  data = {};
+  mgr.enqueue(util::const_byte_span{});
+  EXPECT_EQ(mgr.handle_write_event(), manager_result::done);
 }
 
 TEST_F(event_stream_transport_test, disconnect) {
@@ -175,37 +223,44 @@ using uring_stream_transport
 struct uring_stream_transport_test : public testing::Test, public test_data {
   uring_stream_transport_test()
     : sockets{UNPACK_EXPRESSION(make_stream_socket_pair())},
-      mgr{sockets.first, &mpx, *this} {
+      mgr{util::make_intrusive<uring_stream_transport>(sockets.first, &mpx,
+                                                       *this)} {
     for (size_t i = 0; i < data_buffer.size(); ++i) {
       data_buffer[i] = static_cast<std::byte>(i & 0xFF);
     }
     data = data_buffer;
   }
 
-  ~uring_stream_transport_test() {
-    close(sockets.first);
-    close(sockets.second);
-  }
+  ~uring_stream_transport_test() { close(sockets.second); }
 
-  void SetUp() override { ASSERT_EQ(mgr.init(cfg), util::none); }
+  void SetUp() override {
+    auto factory = [](net::socket,
+                      detail::uring_multiplexer*) -> detail::uring_manager_ptr {
+      return nullptr;
+    };
+    ASSERT_EQ(mpx.init(std::move(factory), cfg), util::none);
+    ASSERT_EQ(mgr->init(cfg), util::none);
+  }
 
   util::byte_array<32768> data_buffer;
   util::config cfg;
   stream_socket_pair sockets;
-  multiplexer_mock mpx;
-  uring_stream_transport mgr;
+  detail::uring_multiplexer mpx;
+  // Pending submissions share the ownership of the manager
+  util::intrusive_ptr<uring_stream_transport> mgr;
 };
 
 TEST_F(uring_stream_transport_test, handles_received_data) {
   // Continuously fill the buffer of the uring_manager with the desired number
   // of bytes and trigger handling
   while (!data.empty()) {
-    auto read_buffer = mgr.read_buffer();
+    auto read_buffer = mgr->read_buffer();
     const auto* ptr = data.data();
     const auto size = std::min(data.size(), read_buffer.size());
     std::memcpy(read_buffer.data(), ptr, size);
     data = data.subspan(size);
-    ASSERT_EQ(mgr.handle_completion(operation::read, static_cast<int>(size), 0),
+    ASSERT_EQ(mgr->handle_completion(operation::read, static_cast<int>(size),
+                                     0),
               manager_result::ok);
   }
   // After writing all data, the application should have consumed all data
@@ -217,13 +272,14 @@ TEST_F(uring_stream_transport_test, partial_reads) {
   // Continuously fill the buffer of the uring_manager with the desired number
   // of bytes and trigger handling
   while (!data.empty()) {
-    auto read_buffer = mgr.read_buffer();
+    auto read_buffer = mgr->read_buffer();
     const auto* ptr = data.data();
     const auto size = std::min(data.size(),
                                (dummy_application::min_read_size / 2));
     std::memcpy(read_buffer.data(), ptr, size);
     data = data.subspan(size);
-    ASSERT_EQ(mgr.handle_completion(operation::read, static_cast<int>(size), 0),
+    ASSERT_EQ(mgr->handle_completion(operation::read, static_cast<int>(size),
+                                     0),
               manager_result::ok);
   }
   // After writing all data, the application should have consumed all data
@@ -237,13 +293,13 @@ TEST_F(uring_stream_transport_test, prepares_data_to_write) {
   util::byte_buffer buf;
 
   for (std::size_t i = 0; i < max_retries; ++i) {
-    auto& write_queue = mgr.write_queue();
+    auto& write_queue = mgr->write_queue();
     const auto num_bytes_this_try = std::accumulate(
       write_queue.begin(), write_queue.end(), std::size_t{0},
       [](std::size_t sum, const auto& buf) { return sum + buf.size(); });
     received += num_bytes_this_try;
-    const auto res = mgr.handle_completion(operation::write, num_bytes_this_try,
-                                           0);
+    const auto res = mgr->handle_completion(operation::write,
+                                            num_bytes_this_try, 0);
     ASSERT_NE(res, manager_result::error);
     ASSERT_NE(res, manager_result::temporary_error);
     if (res == manager_result::done) {
@@ -255,11 +311,12 @@ TEST_F(uring_stream_transport_test, prepares_data_to_write) {
 }
 
 TEST_F(uring_stream_transport_test, disconnect) {
-  EXPECT_EQ(mgr.handle_completion(operation::read, 0, 0), manager_result::done);
+  EXPECT_EQ(mgr->handle_completion(operation::read, 0, 0),
+            manager_result::done);
 }
 
 TEST_F(uring_stream_transport_test, timeout_handling) {
-  ASSERT_EQ(mgr.handle_timeout(42), manager_result::ok);
+  ASSERT_EQ(mgr->handle_timeout(42), manager_result::ok);
   EXPECT_EQ(last_timeout_id, 42);
 }
 

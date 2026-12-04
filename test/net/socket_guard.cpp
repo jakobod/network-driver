@@ -53,3 +53,14 @@ TEST_F(socket_guard_test, release) {
   close(sockets.first);
   close(sockets.second);
 }
+
+TEST_F(socket_guard_test, move_assignment) {
+  auto guard = make_socket_guard(sockets.first);
+  auto other = make_socket_guard(sockets.second);
+  guard = std::move(other);
+  EXPECT_EQ(guard.get(), sockets.second);
+  EXPECT_EQ(other.get(), invalid_socket);
+  // The previously managed socket must have been closed
+  util::byte_array<1> data;
+  EXPECT_EQ(read(guard.get(), data), 0);
+}

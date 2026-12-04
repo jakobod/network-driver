@@ -27,8 +27,12 @@
 #include "util/format.hpp"
 #include "util/logger.hpp"
 
+#include <algorithm>
+#include <climits>
+#include <span>
 #include <sys/uio.h>
 #include <utility>
+#include <vector>
 
 namespace net::detail {
 
@@ -58,7 +62,8 @@ public:
   /// @param cfg The configuration object.
   /// @return An error if initialization fails, success otherwise.
   util::error init(const util::config& cfg) override {
-    LOG_DEBUG("init stream_transport with ", NET_ARG2("socket", handle().id));
+    LOG_DEBUG("init stream_transport with ",
+              NET_ARG2("socket", manager_base::handle().id));
     if (auto err = ManagerBase::init(cfg)) {
       return err;
     }
@@ -77,8 +82,9 @@ public:
   // -- transport_base API -----------------------------------------------------
 
   void configure_next_read(receive_policy policy) noexcept override {
-    LOG_DEBUG("Configuring next read on ", NET_ARG2("socket", handle().id),
-              ": ", NET_ARG(min_read_size_), ", ",
+    LOG_DEBUG("Configuring next read on ",
+              NET_ARG2("socket", manager_base::handle().id), ": ",
+              NET_ARG(min_read_size_), ", ",
               NET_ARG2("max_read_size_", policy.max_size));
     received_ = 0;
     min_read_size_ = policy.min_size;
@@ -88,6 +94,9 @@ public:
   // -- stream_transport specific API ------------------------------------------
 
   void enqueue(util::byte_buffer&& bytes) {
+    if (bytes.empty()) {
+      return; // Writing zero bytes would never complete
+    }
     iovecs_.emplace_back(bytes.data(), bytes.size());
     num_enqueued_bytes_ += bytes.size();
     write_queue_.push_back(std::move(bytes));
@@ -110,7 +119,7 @@ protected:
       return manager_result::done; // Disconnect
     } else {
       LOG_DEBUG("Read ", read_res, " bytes from ",
-                NET_ARG2("socket", handle().id));
+                NET_ARG2("socket", manager_base::handle().id));
       received_ += read_res;
       if (received_ >= min_read_size_) {
         const auto consume_result = next_layer_.consume(
@@ -133,7 +142,7 @@ protected:
       }
     }
     LOG_DEBUG("Wrote ", write_res, " bytes to ",
-              NET_ARG2("socket", handle().id));
+              NET_ARG2("socket", manager_base::handle().id));
     remove_written_data_from_queue(write_res);
     return manager_result::ok;
   }
@@ -145,28 +154,19 @@ private:
     }
     num_enqueued_bytes_ -= num_bytes;
     std::size_t num_empty_buffers = 0;
-    for (auto& buf : write_queue_) {
-      // Remove the bytes from the buffer
-      if (buf.size() <= num_bytes) {
-        num_bytes -= buf.size();
-        buf.clear();
-      } else {
+    for (; num_empty_buffers < write_queue_.size(); ++num_empty_buffers) {
+      auto& buf = write_queue_[num_empty_buffers];
+      if (buf.size() > num_bytes) {
+        // Partially written, keep the remainder for the next write
         buf.erase(buf.begin(), buf.begin() + num_bytes);
-      }
-
-      // Try to return the buffer to the cache for later use
-      if (buf.empty()) {
-        transport_base::return_buffer(std::move(buf));
-        ++num_empty_buffers;
-      }
-
-      // Break early if no more data must be removed
-      if (num_bytes <= 0) {
+        iovecs_[num_empty_buffers] = iovec{buf.data(), buf.size()};
         break;
       }
+      num_bytes -= buf.size();
+      buf.clear();
+      // Try to return the buffer to the cache for later use
+      transport_base::return_buffer(std::move(buf));
     }
-    // Remove all empty buffers from the queue - These should be moved from
-    // anyways!
     write_queue_.erase(write_queue_.begin(),
                        write_queue_.begin() + num_empty_buffers);
     iovecs_.erase(iovecs_.begin(), iovecs_.begin() + num_empty_buffers);
@@ -203,7 +203,12 @@ public:
     return write_queue_;
   }
 
-  std::span<iovec> iovecs() const noexcept { return iovecs_; }
+  /// @brief Returns the iovecs for the next write, limited to what can be
+  /// passed to a single call.
+  std::span<iovec> iovecs() const noexcept {
+    return std::span{iovecs_}.first(
+      std::min(iovecs_.size(), std::size_t{IOV_MAX}));
+  }
 
 protected:
   mutable NextLayer next_layer_; // The next protocol layer in the stack.
@@ -234,7 +239,8 @@ public:
   /// @brief Handles incoming connection on read event (epoll/kqueue).
   manager_result handle_read_event() override {
     LOG_TRACE();
-    LOG_DEBUG("handle read_event on ", NET_ARG2("socket", handle().id));
+    LOG_DEBUG("handle read_event on ",
+              NET_ARG2("socket", manager_base::handle().id));
     for (size_t i = 0; i < base::max_consecutive_reads_; ++i) {
       const auto read_res = read(manager_base::handle<stream_socket>(),
                                  base::read_buffer());
@@ -249,7 +255,8 @@ public:
   /// @brief Handles incoming connection on read event (epoll/kqueue).
   manager_result handle_write_event() override {
     LOG_TRACE();
-    LOG_DEBUG("handle write_event on ", NET_ARG2("socket", handle().id));
+    LOG_DEBUG("handle write_event on ",
+              NET_ARG2("socket", manager_base::handle().id));
 
     size_t num_consecutive_writes = 0;
     do {
@@ -296,10 +303,7 @@ public:
         if (base::done_writing()) {
           return manager_result::done;
         }
-        auto [success, submission_id]
-          = manager_base::mpx<uring_multiplexer>()->submit_writev(
-            *this, base::iovecs());
-        return success ? manager_result::ok : manager_result::error;
+        return submit_write();
       }
 
       default:
@@ -313,7 +317,7 @@ public:
                                    std::uint64_t) override {
     LOG_TRACE();
     LOG_DEBUG("Handling ", NET_ARG(op), " with ", NET_ARG(res), " on ",
-              NET_ARG2("handle", handle().id));
+              NET_ARG2("handle", manager_base::handle().id));
     switch (op) {
       case operation::read: {
         const auto verdict = base::handle_read_result(res);
@@ -345,15 +349,26 @@ public:
         if (base::done_writing()) {
           return manager_result::done;
         }
-        manager_base::mpx<uring_multiplexer>()->submit_writev(*this,
-                                                              base::iovecs());
-        return manager_result::ok;
+        return submit_write();
 
       default:
         LOG_ERROR(NET_ARG(op), " not handled by uring_stream_transport");
         return manager_result::error;
     }
   }
+
+private:
+  manager_result submit_write() {
+    // Enqueueing more data may reallocate the iovecs before they are submitted
+    const auto iovecs = base::iovecs();
+    submitted_iovecs_.assign(iovecs.begin(), iovecs.end());
+    const auto [success, submission_id]
+      = manager_base::mpx<uring_multiplexer>()->submit_writev(
+        *this, submitted_iovecs_);
+    return success ? manager_result::ok : manager_result::error;
+  }
+
+  std::vector<iovec> submitted_iovecs_;
 };
 
 template <class NextLayer>

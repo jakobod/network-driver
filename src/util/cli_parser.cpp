@@ -48,21 +48,11 @@ bool option::operator==(char shortform) const noexcept {
   return shortform_ == shortform;
 }
 
-bool option::operator<(const option& other) const noexcept {
-  return (id_ < other.id_) || (longform_ < other.longform_)
-         || (shortform_ < other.shortform_);
-}
-
-bool option::operator>(const option& other) const noexcept {
-  return (id_ > other.id_) || (longform_ > other.longform_)
-         || (shortform_ > other.shortform_);
-}
-
 cli_parser& cli_parser::register_option(option opt) {
-  auto [it, success] = options_.emplace(std::move(opt));
-  if (!success) {
+  if (std::find(options_.begin(), options_.end(), opt) != options_.end()) {
     throw std::runtime_error("Option already contained");
   }
+  options_.push_back(std::move(opt));
   return *this;
 }
 
@@ -106,33 +96,33 @@ cli_parser::option_values(const std::string& id) const {
   return parsed_.at(id);
 }
 
-// TODO: Use equals sign to separate longform
 void cli_parser::parse_longform_opt(std::string_view longform) {
-  const auto pos = std::find_if(options_.begin(), options_.end(),
-                                [longform](const option& opt) {
-                                  return longform.starts_with(opt.longform_);
-                                });
+  const auto separator = longform.find('=');
+  const auto name = longform.substr(0, separator);
+  const auto pos
+    = std::find_if(options_.begin(), options_.end(), [name](const option& opt) {
+        return (opt.longform_ != no_longform) && (opt.longform_ == name);
+      });
   if (pos == options_.end()) {
     return;
   }
   parsed_.emplace(pos->id_, string_list{});
 
   if (pos->has_value_) {
-    auto parts = util::split(longform, '=');
-    if (parts.size() != 2) {
+    if (separator == std::string_view::npos) {
       throw std::runtime_error(
         "Missing an expected argument for longform option \""s
         + std::string(longform) + "\"");
     }
-    parsed_.at(pos->id_).emplace_back(std::move(parts.back()));
+    parsed_.at(pos->id_).emplace_back(longform.substr(separator + 1));
   }
 }
 
 // TODO: allow chaining shortform options (-a -b -c -d -e -> -abcde)
 cli_parser::arg_span cli_parser::parse_shortform_opt(std::string_view opt,
                                                      arg_span args) {
-  for (auto c = opt.front(); !opt.empty();
-       opt = opt.substr(1), c = opt.front()) {
+  for (; !opt.empty(); opt.remove_prefix(1)) {
+    const auto c = opt.front();
     const auto pos = std::find(options_.begin(), options_.end(), c);
     if (pos == options_.end()) {
       return args;
@@ -152,6 +142,7 @@ cli_parser::arg_span cli_parser::parse_shortform_opt(std::string_view opt,
         }
         parsed_.at(pos->id_).emplace_back(args.front());
       }
+      break; // Everything after the option was its value
     }
   }
 

@@ -32,6 +32,7 @@
 #include "util/error.hpp"
 #include "util/error_or.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -72,14 +73,14 @@ public:
   /// @brief Copy construction is deleted.
   multiplexer_base(const multiplexer_base& other) = delete;
 
-  /// @brief Move constructor.
-  multiplexer_base(multiplexer_base&& other) noexcept = default;
+  /// @brief Move construction is deleted (managers point to their multiplexer).
+  multiplexer_base(multiplexer_base&& other) noexcept = delete;
 
   /// @brief Copy assignment is deleted.
   multiplexer_base& operator=(const multiplexer_base& other) = delete;
 
-  /// @brief Move assignment.
-  multiplexer_base& operator=(multiplexer_base&& other) noexcept = default;
+  /// @brief Move assignment is deleted.
+  multiplexer_base& operator=(multiplexer_base&& other) noexcept = delete;
 
   /// @brief Initializes the multiplexer with factory and configuration.
   /// Creates the acceptance socket listening on the configured address and
@@ -97,7 +98,7 @@ public:
       return util::error{util::error_code::runtime_error,
                          "multiplexer_base was already initialized"};
     }
-    cfg_ = std::addressof(cfg);
+    cfg_ = cfg;
     // Create pollset updater
     auto pipe_res = make_pipe();
     if (auto err = util::get_error(pipe_res)) {
@@ -113,23 +114,24 @@ public:
       add(std::move(updater), initial);
     }
 
-    // Create Acceptor
-    auto res = net::make_tcp_accept_socket(ip::v4_endpoint(
-      (cfg.get_or("multiplexer.local", true) ? ip::v4_address::localhost
-                                             : ip::v4_address::any),
-      cfg.get_or<std::int64_t>("multiplexer.port", 0)));
-    if (auto err = util::get_error(res)) {
-      return *err;
-    }
-    auto accept_socket_pair = std::get<net::acceptor_pair>(res);
-    auto accept_socket = accept_socket_pair.first;
-    set_port(accept_socket_pair.second);
+    if (cfg.get_or("multiplexer.enable_tcp", true)) { // Create Acceptor
+      auto res = net::make_tcp_accept_socket(ip::v4_endpoint(
+        (cfg.get_or("multiplexer.local", true) ? ip::v4_address::localhost
+                                               : ip::v4_address::any),
+        cfg.get_or<std::int64_t>("multiplexer.port", 0)));
+      if (auto err = util::get_error(res)) {
+        return *err;
+      }
+      auto accept_socket_pair = std::get<net::acceptor_pair>(res);
+      auto accept_socket = accept_socket_pair.first;
+      set_tcp_port(accept_socket_pair.second);
 
-    {
-      auto acc = util::make_intrusive<acceptor<ManagerBase>>(
-        accept_socket, this, std::move(factory));
-      const auto initial = acc->initial_operation();
-      add(std::move(acc), initial);
+      {
+        auto acc = util::make_intrusive<acceptor<ManagerBase>>(
+          accept_socket, this, std::move(factory));
+        const auto initial = acc->initial_operation();
+        add(std::move(acc), initial);
+      }
     }
     initialized_ = true;
     return util::none;
@@ -165,18 +167,16 @@ public:
 
   /// @brief Returns the current number of active socket managers.
   /// @return The count of managed sockets.
-  std::uint16_t num_socket_managers() const noexcept {
-    return managers_.size();
-  }
+  std::size_t num_socket_managers() const noexcept { return num_managers_; }
 
-  /// @brief Returns the port the multiplexer is listening on.
-  /// @return The listening port number.
-  uint16_t port() const noexcept { return port_; }
+  /// @brief Returns the TCP port the multiplexer is listening on.
+  /// @return The listening port number, 0 if TCP is disabled.
+  uint16_t port() const noexcept { return tcp_port_; }
 
   /// @brief Returns a reference to the configuration used to initialize this
   /// multiplexer.
   /// @return Const reference to the config.
-  const util::config& cfg() const noexcept { return *cfg_; }
+  const util::config& cfg() const noexcept { return cfg_; }
 
   /// @brief Returns whether the multiplexer is shutting down.
   /// @return True if shutdown has been initiated.
@@ -190,19 +190,20 @@ protected:
   /// @return Reference to the registered manager.
   manager_base_ptr& add(manager_base_ptr mgr) {
     auto [it, success] = managers_.emplace(mgr->handle().id, std::move(mgr));
+    num_managers_ = managers_.size();
     return it->second;
   }
 
-  /// @brief Removes a manager from the registry by socket handle.
+  /// @brief Removes a manager and its timeouts by socket handle.
+  /// Stops the event loop if this was the last manager during a shutdown.
   /// @param handle The socket to remove.
-  virtual void del(net::socket handle) { managers_.erase(handle.id); }
+  virtual void del(net::socket handle);
 
-  /// @brief Removes a manager from the registry by iterator.
+  /// @brief Removes a manager and its timeouts by iterator.
+  /// Stops the event loop if this was the last manager during a shutdown.
   /// @param it Iterator to the manager to remove.
   /// @return Iterator to the element following the erased element.
-  virtual manager_map::iterator del(manager_map::iterator it) {
-    return managers_.erase(it);
-  }
+  virtual manager_map::iterator del(manager_map::iterator it);
 
   /// @brief Retrieves a manager by socket handle with type casting.
   /// @tparam Manager The typed manager class.
@@ -301,23 +302,29 @@ protected:
     return write(pipe_writer_, util::as_const_bytes(buf));
   }
 
-  /// @brief Internal helper to record the listening port.
-  /// @param port The port number.
-  void set_port(uint16_t port) noexcept { port_ = port; }
+  /// @brief sets the TCP listening port.
+  /// @param port The TCP port
+  void set_tcp_port(uint16_t port) noexcept { tcp_port_ = port; }
+
+  /// @brief sets the UDP listening port.
+  /// @param port The UDP port
+  void set_udp_port(uint16_t port) noexcept { udp_port_ = port; }
 
 private:
-  uint16_t port_{0};                 ///< Listening port
-  manager_map managers_;             ///< Active socket managers
-  const util::config* cfg_{nullptr}; ///< Configuration reference
+  uint16_t tcp_port_{0};               ///< TCP Listening port
+  uint16_t udp_port_{0};               ///< UDP Listening port
+  manager_map managers_;               ///< Active socket managers
+  std::atomic_size_t num_managers_{0}; ///< Readable from any thread
+  util::config cfg_;                   ///< Configuration
 
   // thread context
-  std::thread mpx_thread_;        ///< The multiplexer thread
-  std::thread::id mpx_thread_id_; ///< ID of multiplexer thread
+  std::thread mpx_thread_;                     ///< The multiplexer thread
+  std::atomic<std::thread::id> mpx_thread_id_; ///< ID of multiplexer thread
 
 protected:
-  bool shutting_down_{false}; ///< Shutdown flag
-  bool running_{false};       ///< Running flag
-  bool initialized_{false};   ///< Whether the mpx has been initialized
+  std::atomic_bool shutting_down_{false}; ///< Shutdown flag
+  std::atomic_bool running_{false};       ///< Running flag
+  bool initialized_{false}; ///< Whether the mpx has been initialized
 
 private:
   // pipe for synchronous access to mpx
@@ -326,7 +333,6 @@ private:
 
   // timeout handling
   timeout_entry_set timeouts_;          ///< Scheduled timeouts
-  timeout_entry_set cached_timeouts_;   ///< Cached set for processing
   std::uint64_t current_timeout_id_{0}; ///< Next timeout ID
 
 protected:

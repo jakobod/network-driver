@@ -34,3 +34,19 @@ TEST(tcp_socket_test, accept) {
   EXPECT_EQ(write(sock, data), data.size());
   EXPECT_EQ(read(accepted, data), data.size());
 }
+
+TEST(tcp_socket_test, rebind_after_restart) {
+  auto [acceptor, port]
+    = UNPACK_EXPRESSION(make_tcp_accept_socket({v4_address::localhost, 0}));
+  const v4_endpoint ep{v4_address::localhost, port};
+  auto client = UNPACK_EXPRESSION(make_connected_tcp_stream_socket(ep));
+  // The server closes first, leaving its side of the connection in TIME_WAIT
+  close(accept(acceptor));
+  util::byte_array<1> data;
+  EXPECT_EQ(read(client, data), 0);
+  close(client);
+  close(acceptor);
+  auto res = make_tcp_accept_socket(ep);
+  ASSERT_EQ(util::get_error(res), nullptr);
+  close(std::get<acceptor_pair>(res).first);
+}

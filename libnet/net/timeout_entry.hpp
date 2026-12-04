@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <tuple>
 
 namespace net {
 
@@ -59,14 +60,14 @@ struct timeout_entry {
   /// @param other The timeout to compare with.
   /// @return True if this expires before the other timeout.
   bool operator<(const timeout_entry& other) const noexcept {
-    return when_ < other.when_;
+    return std::tie(when_, id_) < std::tie(other.when_, other.id_);
   }
 
   /// @brief Greater-than comparison for timeline ordering.
   /// @param other The timeout to compare with.
   /// @return True if this expires after the other timeout.
   bool operator>(const timeout_entry& other) const noexcept {
-    return when_ > other.when_;
+    return other < *this;
   }
 
   /// @brief Equality comparison.

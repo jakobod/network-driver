@@ -186,10 +186,13 @@ TEST_F(datagram_transport_test, uring_handle_read_completion) {
   auto uring_mpx = UNPACK_EXPRESSION(detail::make_uring_multiplexer(
     [](net::socket, multiplexer_base*) -> uring_manager_ptr { return nullptr; },
     cfg));
-  uring_manager_type mgr(*reader, uring_mpx.get(), test_data, receiver_ep,
-                         received_data, last_timeout_id);
-  ASSERT_EQ(mgr.init(cfg), util::none);
-  mgr.enable(operation::read);
+  // Pending submissions share the ownership of the manager
+  auto mgr = util::make_intrusive<uring_manager_type>(*reader, uring_mpx.get(),
+                                                      test_data, receiver_ep,
+                                                      received_data,
+                                                      last_timeout_id);
+  ASSERT_EQ(mgr->init(cfg), util::none);
+  mgr->enable(operation::read);
 
   std::atomic_bool running = true;
   std::jthread write_thread([this, &running] {
@@ -217,10 +220,13 @@ TEST_F(datagram_transport_test, uring_handle_write_completion) {
   auto uring_mpx = UNPACK_EXPRESSION(detail::make_uring_multiplexer(
     [](net::socket, multiplexer_base*) -> uring_manager_ptr { return nullptr; },
     cfg));
-  uring_manager_type mgr(*writer, uring_mpx.get(), test_data, receiver_ep,
-                         received_data, last_timeout_id);
-  ASSERT_EQ(mgr.init(cfg), util::none);
-  mgr.enable(operation::write);
+  // Pending submissions share the ownership of the manager
+  auto mgr = util::make_intrusive<uring_manager_type>(*writer, uring_mpx.get(),
+                                                      test_data, receiver_ep,
+                                                      received_data,
+                                                      last_timeout_id);
+  ASSERT_EQ(mgr->init(cfg), util::none);
+  mgr->enable(operation::write);
 
   std::atomic_bool running = true;
   std::jthread read_thread([this, &receive_buffer, &running] {
