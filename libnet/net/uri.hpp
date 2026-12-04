@@ -27,6 +27,12 @@ public:
   /// @param uri_string The string to construct the uri from
   explicit uri(std::string uri_string);
 
+  /// @brief Copies are parsed again, the parts refer to the original string.
+  uri(const uri& other);
+
+  /// @brief Copies are parsed again, the parts refer to the original string.
+  uri& operator=(const uri& other);
+
   /// @brief Retrieves the original uri string.
   /// @return The original URI string.
   std::string_view original() const noexcept { return original_; }
@@ -68,6 +74,8 @@ public:
   friend bool operator!=(const uri& lhs, const uri& rhs) noexcept = default;
 
 private:
+  void parse();
+
   std::string original_;
 
   // Parsed uri parts

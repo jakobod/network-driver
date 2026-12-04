@@ -30,6 +30,7 @@
 #  include "util/logger.hpp"
 
 #  include <algorithm>
+#  include <cerrno>
 #  include <csignal>
 #  include <cstring>
 #  include <iostream>
@@ -40,12 +41,17 @@
 
 namespace {
 
-struct submission_data {
-  net::detail::uring_manager_ptr mgr;
-  net::operation op;
-  std::uint64_t id;
-  bool multishot;
-};
+/// Managers are only registered for reading/writing, polling is part of that
+net::operation to_registered_operation(net::operation op) {
+  switch (op) {
+    case net::operation::poll_read:
+      return net::operation::read;
+    case net::operation::poll_write:
+      return net::operation::write;
+    default:
+      return op;
+  }
+}
 
 } // namespace
 
@@ -90,21 +96,25 @@ util::error uring_multiplexer::init(manager_factory factory,
 // -- IO Operation submission --------------------------------------------------
 
 io_uring_sqe* uring_multiplexer::prepare_submission(uring_manager_ptr mgr,
-                                                    operation op,
-                                                    bool multishot) {
-  if (auto* sqe = io_uring_get_sqe(&uring_)) {
-    io_uring_sqe_set_data(sqe, new submission_data{std::move(mgr), op,
-                                                   current_submission_id_,
-                                                   multishot});
-    return sqe;
+                                                    operation op) {
+  auto* sqe = io_uring_get_sqe(&uring_);
+  if (!sqe) {
+    // The submission queue is full, flush it to make some space
+    io_uring_submit(&uring_);
+    sqe = io_uring_get_sqe(&uring_);
   }
-  return nullptr;
+  if (sqe) {
+    io_uring_sqe_set_data64(sqe, current_submission_id_);
+    submissions_.emplace(current_submission_id_,
+                         submission{std::move(mgr), op});
+  }
+  return sqe;
 }
 
 std::pair<bool, uint64_t> uring_multiplexer::submit_accept(uring_manager& mgr,
                                                            bool multishot) {
-  if (auto* sqe = prepare_submission(as_intrusive_ptr(mgr), operation::accept,
-                                     multishot)) {
+  if (auto* sqe = prepare_submission(as_intrusive_ptr(mgr),
+                                     operation::accept)) {
     if (multishot) [[unlikely]] {
       io_uring_prep_multishot_accept(sqe, mgr.handle().id, nullptr, nullptr, 0);
     } else [[likely]] {
@@ -118,7 +128,7 @@ std::pair<bool, uint64_t> uring_multiplexer::submit_accept(uring_manager& mgr,
 std::pair<bool, uint64_t>
 uring_multiplexer::submit_poll_read(uring_manager& mgr, bool multishot) {
   if (auto* sqe = prepare_submission(as_intrusive_ptr(mgr),
-                                     operation::poll_read, multishot)) {
+                                     operation::poll_read)) {
     if (multishot) [[unlikely]] {
       io_uring_prep_poll_multishot(sqe, mgr.handle().id, POLLIN);
     } else [[likely]] {
@@ -132,7 +142,7 @@ uring_multiplexer::submit_poll_read(uring_manager& mgr, bool multishot) {
 std::pair<bool, uint64_t>
 uring_multiplexer::submit_poll_write(uring_manager& mgr, bool multishot) {
   if (auto* sqe = prepare_submission(as_intrusive_ptr(mgr),
-                                     operation::poll_write, multishot)) {
+                                     operation::poll_write)) {
     if (multishot) [[unlikely]] {
       io_uring_prep_poll_multishot(sqe, mgr.handle().id, POLLOUT);
     } else [[likely]] {
@@ -192,8 +202,7 @@ uring_multiplexer::submit_writev(uring_manager& mgr,
 std::pair<bool, uint64_t> uring_multiplexer::submit_recvmsg(uring_manager& mgr,
                                                             msghdr& read_msghdr,
                                                             bool multishot) {
-  if (auto* sqe = prepare_submission(as_intrusive_ptr(mgr), operation::read,
-                                     multishot)) {
+  if (auto* sqe = prepare_submission(as_intrusive_ptr(mgr), operation::read)) {
     if (multishot) [[unlikely]] {
       io_uring_prep_recvmsg_multishot(sqe, mgr.handle().id, &read_msghdr, 0);
     } else [[likely]] {
@@ -232,21 +241,10 @@ void uring_multiplexer::add(manager_base_ptr mgr, operation initial) {
   }
 }
 
-uring_multiplexer::manager_map::iterator
-uring_multiplexer::del(manager_map::iterator it) {
-  LOG_TRACE();
-  LOG_DEBUG("Deleting mgr with ", NET_ARG2("id", it->second->handle().id));
-  auto new_it = multiplexer_base::del(it);
-  if (shutting_down_ && multiplexer_base::has_managers()) {
-    running_ = false;
-  }
-  return new_it;
-}
-
 void uring_multiplexer::enable(manager_base& mgr, operation op) {
   LOG_TRACE();
-  LOG_DEBUG("Enabling mgr with ", NET_ARG2("id", mgr->handle().id),
-            " registered for ", NET_ARG2("mask", to_string(mgr->mask())),
+  LOG_DEBUG("Enabling mgr with ", NET_ARG2("id", mgr.handle().id),
+            " registered for ", NET_ARG2("mask", to_string(mgr.mask())),
             " for ", NET_ARG2("new_event", to_string(op)));
   auto& uring_mgr = static_cast<uring_manager&>(mgr);
   if (!uring_mgr.mask_add(op)) {
@@ -260,8 +258,8 @@ void uring_multiplexer::enable(manager_base& mgr, operation op) {
 
 void uring_multiplexer::disable(manager_base& mgr, operation op, bool remove) {
   LOG_TRACE();
-  LOG_DEBUG("Disabling mgr with ", NET_ARG2("id", mgr->handle().id),
-            " registered for ", NET_ARG2("mask", to_string(mgr->mask())),
+  LOG_DEBUG("Disabling mgr with ", NET_ARG2("id", mgr.handle().id),
+            " registered for ", NET_ARG2("mask", to_string(mgr.mask())),
             " for ", NET_ARG2("event", to_string(op)));
   if (!mgr.mask_del(op)) {
     return;
@@ -284,17 +282,14 @@ util::error uring_multiplexer::poll_once(bool blocking) {
   }
   LOG_DEBUG("Submitted ", submit_res, " operations to io_uring");
 
-  const auto now = time_point_cast<milliseconds>(steady_clock::now());
-  const auto timeout_passed = (current_timeout_ ? (now > *current_timeout_)
-                                                : false);
-  // Calculate the timeout value for the kqueue call
+  // Calculate the timeout value for the wait call
   __kernel_timespec timeout{0, 0};
-
-  if (blocking && current_timeout_ && !timeout_passed) {
-    const auto timeout_tp = time_point_cast<milliseconds>(*current_timeout_);
-    const auto diff_ms = (timeout_tp - now).count();
-    timeout.tv_nsec = (diff_ms / 1000);
-    timeout.tv_nsec = ((diff_ms % 1000) * 1000000);
+  if (blocking && current_timeout_) {
+    const auto diff = std::max(steady_clock::duration{0},
+                               *current_timeout_ - steady_clock::now());
+    const auto secs = duration_cast<seconds>(diff);
+    timeout.tv_sec = secs.count();
+    timeout.tv_nsec = duration_cast<nanoseconds>(diff - secs).count();
   }
 
   // Pass nullptr only when blocking indefinitely (no timeout set)
@@ -305,7 +300,7 @@ util::error uring_multiplexer::poll_once(bool blocking) {
   io_uring_cqe* cqe = nullptr;
   int ret = io_uring_wait_cqe_timeout(&uring_, &cqe, timeout_ptr);
 
-  if (ret < 0 && ret != -ETIME) {
+  if (ret < 0 && ret != -ETIME && ret != -EINTR) {
     return {util::error_code::runtime_error,
             util::format("io_uring_wait_cqe_timeout failed: {0}",
                          util::last_error_as_string())};
@@ -325,33 +320,37 @@ void uring_multiplexer::handle_events() {
 
   // Iterate through all available completion events
   io_uring_for_each_cqe(&uring_, head, cqe) {
-    auto* data = reinterpret_cast<submission_data*>(io_uring_cqe_get_data(cqe));
-    if (!data) {
-      LOG_ERROR("Received CQE with null user_data");
-      ++count;
+    ++count;
+    const auto id = io_uring_cqe_get_data64(cqe);
+    const auto it = submissions_.find(id);
+    if (it == submissions_.end()) {
+      LOG_ERROR("Received CQE for unknown submission");
       continue;
     }
+    // Copied, as handling the completion may add further submissions
+    const auto [mgr, op] = it->second;
+    if ((cqe->flags & IORING_CQE_F_MORE) == 0) {
+      submissions_.erase(it);
+    }
 
-    LOG_DEBUG("Handling CQE for fd=", data->mgr->handle().id,
-              " op=", to_string(data->op), " res=", cqe->res);
+    LOG_DEBUG("Handling CQE for fd=", mgr->handle().id, " op=", to_string(op),
+              " res=", cqe->res);
 
-    auto result = data->mgr->handle_completion(data->op, cqe->res, data->id);
-    switch (result) {
+    // io_uring does not set errno, which is used for classifying the errors
+    if (cqe->res < 0) {
+      errno = -cqe->res;
+    }
+    switch (mgr->handle_completion(op, cqe->res, id)) {
       case manager_result::ok:
+      case manager_result::temporary_error: // The manager retries by itself
         break;
-      case manager_result::temporary_error:
       case manager_result::done:
-        disable(*data->mgr, data->op, true);
+        disable(*mgr, to_registered_operation(op), true);
         break;
       case manager_result::error:
-        multiplexer_base::del(data->mgr->handle());
+        multiplexer_base::del(mgr->handle());
         break;
     }
-
-    if (!data->multishot) {
-      delete data;
-    }
-    count++;
   }
 
   // Mark all CQEs as consumed

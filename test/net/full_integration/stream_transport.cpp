@@ -44,12 +44,10 @@ using namespace std::chrono_literals;
 namespace {
 
 struct mirror_application {
-  static constexpr std::size_t min_read_size = 1_KB;
   static constexpr std::size_t max_read_size = 8_KB;
 
   util::error init(auto& parent, const util::config&) {
-    parent.configure_next_read(
-      receive_policy::between(min_read_size, max_read_size));
+    parent.configure_next_read(receive_policy::up_to(max_read_size));
     return util::none;
   }
 
@@ -58,9 +56,10 @@ struct mirror_application {
   bool has_more_data() const noexcept { return false; }
 
   manager_result consume(auto& parent, util::const_byte_span data) {
-    parent.enqueue(data);
-    parent.configure_next_read(
-      receive_policy::between(min_read_size, max_read_size));
+    // Reply in two parts, to have multiple buffers enqueued at once
+    parent.enqueue(data.first(data.size() / 2));
+    parent.enqueue(data.subspan(data.size() / 2));
+    parent.configure_next_read(receive_policy::up_to(max_read_size));
     return manager_result::ok;
   }
 
@@ -171,4 +170,33 @@ TYPED_TEST(stream_transport_full_integration, mirror) {
     ASSERT_EQ(event_res, manager_result::ok);
   }
   EXPECT_EQ(this->data, receive_buffer);
+}
+
+TYPED_TEST(stream_transport_full_integration, shutdown_sends_pending_data) {
+  util::byte_buffer sent(16 * 1024 * 1024);
+  for (std::size_t i = 0; i < sent.size(); ++i) {
+    sent[i] = static_cast<std::byte>(i % 251);
+  }
+  // Nothing is read while sending, i.e., the replies pile up in the transport
+  ASSERT_EQ(test::write_all(*this->socket, sent), manager_result::done);
+  std::this_thread::sleep_for(500ms);
+  this->mpx->shutdown();
+
+  util::byte_buffer received(sent.size());
+  std::size_t num_received = 0;
+  const auto deadline = std::chrono::steady_clock::now() + 10s;
+  while ((num_received < received.size())
+         && (std::chrono::steady_clock::now() < deadline)) {
+    const auto res = read(*this->socket,
+                          std::span{received}.subspan(num_received));
+    if (res > 0) {
+      num_received += res;
+    } else if ((res == 0) || !last_socket_error_is_temporary()) {
+      break;
+    } else {
+      std::this_thread::sleep_for(1ms);
+    }
+  }
+  ASSERT_EQ(num_received, sent.size());
+  EXPECT_TRUE(sent == received);
 }

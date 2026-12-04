@@ -6,58 +6,46 @@
  *             the GNU GPL3 License.
  */
 
-#include "meta/concepts.hpp"
+#include "net/application.hpp"
+#include "net/multiplexer.hpp"
+#include "net/receive_policy.hpp"
 
-#include "util/byte_array.hpp"
+#include "net/detail/stream_transport.hpp"
+
 #include "util/config.hpp"
 #include "util/error.hpp"
 #include "util/error_or.hpp"
+#include "util/intrusive_ptr.hpp"
 #include "util/logger.hpp"
 
-#include "net/multiplexer.hpp"
-
-#include "net/socket/stream_socket.hpp"
-
-#include "net/manager_result.hpp"
-
-#include "net/detail/event_handler.hpp"
-
 #include <cstdlib>
-#include <string>
-
-using namespace std::string_literals;
 
 namespace {
 
-struct dummy_manager : public net::detail::event_handler {
-  dummy_manager(net::socket handle, net::detail::multiplexer_base* mpx)
-    : net::detail::event_handler(handle, mpx) {
-    // nop
+struct mirror_application {
+  util::error init(auto& parent, const util::config&) {
+    parent.configure_next_read(net::receive_policy::up_to(1024));
+    return util::none;
   }
 
-  net::manager_result handle_read_event() override {
-    register_writing();
-    num_bytes_ = net::read(handle<net::stream_socket>(), buf_);
-    return (num_bytes_ > 0) ? net::manager_result::ok
-                            : net::manager_result::error;
+  net::manager_result produce(auto&) { return net::manager_result::ok; }
+
+  bool has_more_data() const noexcept { return false; }
+
+  net::manager_result consume(auto& parent, util::const_byte_span data) {
+    parent.enqueue(data);
+    return net::manager_result::ok;
   }
 
-  net::manager_result handle_write_event() override {
-    const auto res = net::write(handle<net::stream_socket>(),
-                                {buf_.data(), num_bytes_});
-    if (res > 0) {
-      num_bytes_ -= res;
-    } else {
-      LOG_ERROR(net::last_socket_error_as_string());
-    }
-    return (num_bytes_ == 0) ? net::manager_result::done
-                             : net::manager_result::ok;
+  net::manager_result handle_timeout(auto&, std::uint64_t) {
+    return net::manager_result::ok;
   }
-
-private:
-  util::byte_array<1024> buf_;
-  std::size_t num_bytes_{0};
 };
+
+using mirror_transport
+  = net::detail::event_stream_transport<mirror_application>;
+
+static_assert(net::application<mirror_application, mirror_transport>);
 
 } // namespace
 
@@ -70,7 +58,8 @@ int main(int, const char**) {
   // }
   LOG_INIT(cfg);
   auto factory = [](net::socket handle, net::detail::multiplexer_base* mpx) {
-    return util::make_intrusive<dummy_manager>(handle, mpx);
+    return util::make_intrusive<mirror_transport>(
+      net::socket_cast<net::stream_socket>(handle), mpx);
   };
   auto res = net::make_multiplexer(std::move(factory), cfg);
   if ([[maybe_unused]] auto err = util::get_error(res)) {

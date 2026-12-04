@@ -223,3 +223,23 @@ TEST(cli_parser, option_value_conversion) {
     EXPECT_EQ(parser.option_value(id_opt1.data(), conv, 1), "what");
   }
 }
+
+TEST(cli_parser, longform_requires_exact_match) {
+  cli_parser parser;
+  parser.register_option("verbose", cli_parser::no_longform, 'v', false)
+    .register_option("port", "port", cli_parser::no_shortform, true);
+  std::vector<const char*> args{"./program", "--unknown", "--portal=1"};
+  ASSERT_NO_THROW(parser.parse(args));
+  EXPECT_FALSE(parser.contains_option("verbose"));
+  EXPECT_FALSE(parser.contains_option("port"));
+}
+
+TEST(cli_parser, attached_value_is_not_parsed_as_options) {
+  cli_parser parser;
+  parser.register_option("out", cli_parser::no_longform, 'o', true)
+    .register_option("file", cli_parser::no_longform, 'f', false);
+  std::vector<const char*> args{"./program", "-ofile"};
+  ASSERT_NO_THROW(parser.parse(args));
+  EXPECT_EQ(parser.option_value<std::string>("out"), "file");
+  EXPECT_FALSE(parser.contains_option("file"));
+}

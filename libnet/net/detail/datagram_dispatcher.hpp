@@ -12,6 +12,7 @@
 
 #include "net/detail/datagram_endpoint_wrapper.hpp"
 
+#include <algorithm>
 #include <functional>
 #include <ranges>
 #include <unordered_map>
@@ -78,68 +79,71 @@ public:
 
   util::error init(auto&, const util::config& cfg) {
     cfg_ = std::addressof(cfg);
-    // parent.configure_next_read(
-    //   receive_policy::up_to(datagram_size));
     return util::none;
   }
 
   manager_result produce(auto& parent) {
     parent_wrapper wrapper{parent, *this};
-    for (auto& [_, layer] : layers_) {
-      auto res = layer.produce(wrapper);
-      if (res != manager_result::ok) {
-        return res;
+    for (auto it = layers_.begin(); it != layers_.end();) {
+      const auto current = it++;
+      if (current->second.produce(wrapper) == manager_result::error) {
+        remove_peer(current->first);
       }
     }
     return manager_result::ok;
   }
-
-  // /// @brief Configures the read buffer for the next read operation.
-  // /// @param policy The receive policy specifying min and max read sizes.
-  // void configure_next_read(receive_policy policy) noexcept {
-  //   // This should probably be handled by this layer too, but must be tracked
-  //   // aditionally
-  // }
 
   bool has_more_data() const noexcept {
     return std::any_of(layers_.begin(), layers_.end(),
                        [](const auto& p) { return p.second.has_more_data(); });
   }
 
+  /// @brief Passes the datagram to the application of the sending peer.
+  /// A failing application only removes its peer, never the shared socket.
   manager_result consume(auto& parent, util::const_byte_span data,
                          net::ip::v4_endpoint ep) {
     parent_wrapper wrapper{parent, *this};
-    if (auto* layer = next_layer(wrapper, ep)) {
-      return layer->consume(wrapper, data, ep);
+    auto* layer = next_layer(wrapper, ep);
+    if (!layer
+        || (layer->consume(wrapper, data, ep) == manager_result::error)) {
+      remove_peer(ep);
     }
-    return manager_result::error;
+    return manager_result::ok;
   }
 
   manager_result handle_timeout(auto& parent, uint64_t id) {
-    auto timeout_ep = timeouts_.find(id);
-    if (timeout_ep == timeouts_.end()) {
-      return manager_result::error;
+    const auto timeout = timeouts_.find(id);
+    if (timeout == timeouts_.end()) {
+      return manager_result::ok; // The peer has been removed in the meantime
     }
+    const auto ep = timeout->second;
+    timeouts_.erase(timeout);
 
-    auto layer = layers_.find(timeout_ep->second);
-    if (layer == layers_.end()) {
-      return manager_result::error;
-    }
     parent_wrapper wrapper{parent, *this};
-    return layer->second.handle_timeout(wrapper, id);
+    if (layers_.at(ep).handle_timeout(wrapper, id) == manager_result::error) {
+      remove_peer(ep);
+    }
+    return manager_result::ok;
   }
 
 private:
   datagram_endpoint_wrapper<NextLayer>* next_layer(auto& wrapper,
                                                    net::ip::v4_endpoint ep) {
-    auto [it, inserted] = layers_.try_emplace(ep, ep, factory_());
-    if (inserted) {
-      if ([[maybe_unused]] auto err = it->second.init(wrapper, *cfg_)) {
-        LOG_ERROR("Failed to initialize new endpoint ", NET_ARG(err));
-        return nullptr;
-      }
+    if (const auto it = layers_.find(ep); it != layers_.end()) {
+      return &it->second;
     }
-    return &it->second;
+    auto& layer = layers_.try_emplace(ep, ep, factory_()).first->second;
+    if ([[maybe_unused]] auto err = layer.init(wrapper, *cfg_)) {
+      LOG_ERROR("Failed to initialize new endpoint ", NET_ARG(err));
+      return nullptr;
+    }
+    return &layer;
+  }
+
+  // Takes a copy, as the endpoint may be the key of the removed entry
+  void remove_peer(const net::ip::v4_endpoint ep) {
+    std::erase_if(timeouts_, [&ep](const auto& p) { return p.second == ep; });
+    layers_.erase(ep);
   }
 
   std::unordered_map<net::ip::v4_endpoint, datagram_endpoint_wrapper<NextLayer>>

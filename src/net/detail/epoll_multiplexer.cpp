@@ -71,6 +71,12 @@ using std::chrono::time_point_cast;
 // -- Interface functions ------------------------------------------------------
 
 void epoll_multiplexer::add(manager_base_ptr mgr, operation initial) {
+  if (!is_multiplexer_thread()) {
+    LOG_DEBUG("Requesting to add socket_manager with ",
+              NET_ARG2("id", mgr->handle().id), " for ", NET_ARG(initial));
+    write_to_pipe(pollset_opcode::add, mgr.release(), initial);
+    return;
+  }
   mgr->mask_set(initial);
   mod(mgr->handle().id, EPOLL_CTL_ADD, mgr->mask());
   multiplexer_base::add(mgr);
@@ -99,20 +105,13 @@ void epoll_multiplexer::disable(manager_base& mgr, operation op, bool remove) {
 void epoll_multiplexer::del(socket handle) {
   mod(handle.id, EPOLL_CTL_DEL, operation::none);
   multiplexer_base::del(handle);
-  if (shutting_down_ && !multiplexer_base::has_managers()) {
-    running_ = false;
-  }
 }
 
 epoll_multiplexer::manager_map::iterator
 epoll_multiplexer::del(manager_map::iterator it) {
   auto fd = it->second->handle().id;
   mod(fd, EPOLL_CTL_DEL, operation::none);
-  auto new_it = multiplexer_base::del(it);
-  if (shutting_down_ && multiplexer_base::has_managers()) {
-    running_ = false;
-  }
-  return new_it;
+  return multiplexer_base::del(it);
 }
 
 void epoll_multiplexer::mod(int fd, int op, operation events) {
@@ -181,13 +180,16 @@ void epoll_multiplexer::handle_events(event_span events) {
   };
 
   for (auto& event : events) {
-    if (event.events == (EPOLLHUP | EPOLLRDHUP | EPOLLERR)) {
+    const auto has_io = ((event.events & (EPOLLIN | EPOLLOUT)) != 0);
+    if (!has_io && ((event.events & (EPOLLHUP | EPOLLERR)) != 0)) {
       LOG_ERROR("epoll_wait failed on socket = ", event.data.fd, ": ",
                 util::last_error_as_string());
       del(socket{event.data.fd});
       continue;
     } else {
-      auto* mgr = manager<event_handler>(net::socket{event.data.fd});
+      // Keeps the manager alive, as it may be removed while handling
+      const event_handler_ptr mgr{
+        manager<event_handler>(net::socket{event.data.fd})};
       if (!mgr) {
         LOG_ERROR("manager not found! This should never happen!");
         continue;
@@ -199,8 +201,9 @@ void epoll_multiplexer::handle_events(event_span events) {
         }
       }
       // Handle possible write event
-      if ((event.events & EPOLLOUT) == EPOLLOUT) {
-        if (!handle_result(*mgr, mgr->handle_write_event(), operation::read)) {
+      if (((event.events & EPOLLOUT) == EPOLLOUT)
+          && mgr->mask_contains(operation::write)) {
+        if (!handle_result(*mgr, mgr->handle_write_event(), operation::write)) {
           continue;
         }
       }

@@ -10,43 +10,29 @@
 
 #include "net/fwd.hpp"
 
-#include "meta/concepts.hpp"
-
+#include <array>
 #include <charconv>
 #include <cstdint>
-#include <regex>
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace util {
 
 namespace detail {
 
-template <std::size_t i>
-std::string format_helper(std::string form, std::string arg) {
-  using namespace std::string_literals;
-  return std::regex_replace(form,
-                            std::regex{"\\{"s + std::to_string(i) + "\\}"s},
-                            arg);
+template <class T>
+std::string to_format_arg(const T& arg) {
+  if constexpr (std::is_arithmetic_v<T>) {
+    return std::to_string(arg);
+  } else {
+    return std::string{arg};
+  }
 }
 
-template <std::size_t i, meta::integral T>
-std::string format_helper(std::string form, T arg) {
-  return format_helper<i>(std::move(form), std::to_string(arg));
-}
-
-template <std::size_t i, class T>
-std::string unpack(std::string form, T arg) {
-  return format_helper<i>(std::move(form), std::move(arg));
-}
-
-template <std::size_t i, class T, class... Ts>
-std::string unpack(std::string form, T arg, Ts... args) {
-  auto res = format_helper<i>(std::move(form), std::move(arg));
-  return unpack<i + 1>(std::move(res), std::move(args)...);
-}
+std::string format(std::string_view form, std::span<const std::string> args);
 
 } // namespace detail
 
@@ -58,8 +44,10 @@ std::string unpack(std::string form, T arg, Ts... args) {
 /// @param args The arguments to substitute into placeholders.
 /// @return The formatted string.
 template <class... Ts>
-std::string format(std::string form, Ts... args) {
-  return detail::unpack<0>(std::move(form), std::move(args)...);
+std::string format(std::string_view form, const Ts&... args) {
+  const std::array<std::string, sizeof...(Ts)> strings{
+    detail::to_format_arg(args)...};
+  return detail::format(form, strings);
 }
 
 /// @brief Splits a string by a delimiter string.

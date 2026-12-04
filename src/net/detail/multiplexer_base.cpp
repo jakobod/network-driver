@@ -30,13 +30,12 @@ void multiplexer_base::start() {
   if (!running_) {
     running_ = true;
     mpx_thread_ = std::thread(&multiplexer_base::run, this);
-    mpx_thread_id_ = mpx_thread_.get_id();
-    LOG_DEBUG(NET_ARG(mpx_thread_id_));
   }
 }
 
 void multiplexer_base::run() {
   LOG_TRACE();
+  set_thread_id(std::this_thread::get_id());
   while (running_) {
     auto err = poll_once(true);
     if (err) {
@@ -49,8 +48,10 @@ void multiplexer_base::run() {
 void multiplexer_base::shutdown() {
   LOG_TRACE();
   if (is_multiplexer_thread()) {
+    if (shutting_down_.exchange(true)) {
+      return; // Errors during the shutdown may end up here again
+    }
     LOG_DEBUG("multiplexer shutting down");
-    shutting_down_ = true;
     auto it = managers_.begin();
     while (it != managers_.end()) {
       auto& mgr = it->second;
@@ -112,25 +113,17 @@ multiplexer_base::set_timeout(manager_base& mgr,
 
 void multiplexer_base::handle_timeouts() {
   LOG_TRACE();
-  // Swap with cached set to reuse allocated memory
-  cached_timeouts_.swap(timeouts_);
-
-  // Process all expired timeouts and collect unhandled ones
-  auto it = cached_timeouts_.begin();
-  while (it != cached_timeouts_.end()) {
-    if (it->has_expired()) {
-      // Registered timeout has expired
-      auto& mgr = managers_.at(it->handle());
-      mgr->handle_timeout(it->id());
-      ++it;
-    } else {
-      break;
+  // Timeouts that are set while handling are not due before the next poll
+  const auto now = std::chrono::steady_clock::now();
+  while (!timeouts_.empty() && (timeouts_.begin()->when() <= now)) {
+    const auto entry = *timeouts_.begin();
+    timeouts_.erase(timeouts_.begin());
+    if (const auto it = managers_.find(entry.handle()); it != managers_.end()) {
+      // Keeps the manager alive, as it may be removed while handling
+      const auto mgr = it->second;
+      mgr->handle_timeout(entry.id());
     }
   }
-
-  // Move unhandled timeouts back with any newly added timeouts
-  timeouts_.insert(it, cached_timeouts_.end());
-  cached_timeouts_.clear();
 
   // Update current timeout to the next expiring timeout, if any
   if (timeouts_.empty()) {
@@ -140,6 +133,28 @@ void multiplexer_base::handle_timeouts() {
     LOG_DEBUG("Next timeout with ", NET_ARG2("id", timeouts_.begin()->id()));
     current_timeout_ = timeouts_.begin()->when();
   }
+}
+
+// -- Manager removal ----------------------------------------------------------
+
+void multiplexer_base::del(net::socket handle) {
+  if (const auto it = managers_.find(handle.id); it != managers_.end()) {
+    multiplexer_base::del(it);
+  }
+}
+
+multiplexer_base::manager_map::iterator
+multiplexer_base::del(manager_map::iterator it) {
+  // The id may be reused by the next socket, which must not get these timeouts
+  std::erase_if(timeouts_, [id = it->first](const timeout_entry& entry) {
+    return entry.handle() == id;
+  });
+  const auto next = managers_.erase(it);
+  num_managers_ = managers_.size();
+  if (shutting_down_ && managers_.empty()) {
+    running_ = false;
+  }
+  return next;
 }
 
 // -- Error handling -----------------------------------------------------------

@@ -1,6 +1,6 @@
 # -- project setup -------------------------------------------------------------
 
-cmake_minimum_required(VERSION 3.12 FATAL_ERROR)
+cmake_minimum_required(VERSION 3.25 FATAL_ERROR)
 project(lib_net CXX)
 
 include(FetchContent)
@@ -14,12 +14,11 @@ endif()
 # -- set useful CMake options --------------------------------------------------
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(CMAKE_CXX_FLAGS_DEBUG "-g")
 set(CMAKE_CXX_FLAGS_RELEASE "-O3")
-add_compile_options(-Wall -Wextra -pedantic -Werror)
 
 set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
@@ -56,6 +55,11 @@ endif()
 
 # OpenSSL
 # find_package(OpenSSL REQUIRED)
+
+# -- warnings ------------------------------------------------------------------
+
+# Set after fetching the dependencies, to not apply -Werror to foreign code
+add_compile_options(-Wall -Wextra -pedantic -Werror)
 
 # -- project files -------------------------------------------------------------
 
@@ -183,6 +187,7 @@ if (LIB_NET_ENABLE_TESTS)
     test/util/scope_guard.cpp
     test/util/serialized_size.cpp
 
+    test/net/full_integration/datagram_transport.cpp
     test/net/full_integration/stream_transport.cpp
   
     # test/net/tls.cpp

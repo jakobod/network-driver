@@ -46,7 +46,7 @@ manager_result pollset_updater_base<ManagerBase>::handle_operation() {
   switch (code_) {
     case pollset_opcode::add:
       LOG_DEBUG("Received opcode::add for mgr with ",
-                NET_ARG2("id", mgr->handle().id), " with ", NET_ARG(op_));
+                NET_ARG2("id", mgr_->handle().id), " with ", NET_ARG(op_));
       manager_base::mpx()->add(util::make_intrusive(mgr_, false), op_);
       return manager_result::ok;
 
@@ -68,7 +68,7 @@ manager_result pollset_updater<event_handler>::handle_read_event() {
   // TODO Recvmsg?
   if (const auto res = net::readv(handle<pipe_socket>(), base::iov_);
       res != pollset_updater_base::message_size) {
-    LOG_ERROR("Could not read ", pollset_message_size,
+    LOG_ERROR("Could not read ", pollset_updater_base::message_size,
               " bytes from pipe socket: ", net::last_socket_error_as_string());
     return manager_result::error;
   }

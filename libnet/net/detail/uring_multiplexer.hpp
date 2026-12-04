@@ -21,6 +21,7 @@
 #  include <cstdint>
 #  include <functional>
 #  include <span>
+#  include <unordered_map>
 #  include <vector>
 
 #  include <liburing.h>
@@ -57,8 +58,7 @@ public:
 
   // -- IO Operation Submission ------------------------------------------------
 
-  io_uring_sqe* prepare_submission(uring_manager_ptr mgr, operation op,
-                                   bool multishot = false);
+  io_uring_sqe* prepare_submission(uring_manager_ptr mgr, operation op);
 
   std::pair<bool, uint64_t> submit_accept(uring_manager& mgr,
                                           bool multishot = false);
@@ -96,11 +96,6 @@ public:
   void add(manager_base_ptr mgr, operation initial) override;
 
 private:
-  /// @brief Removes a manager from the registry using an iterator.
-  /// @param it Iterator to the manager.
-  /// @return Iterator to the element following the erased element.
-  manager_map::iterator del(manager_map::iterator it) override;
-
   /// @brief Enables monitoring of an operation for a manager.
   /// @param mgr The manager to modify.
   /// @param op The operation to enable (read/write).
@@ -123,8 +118,17 @@ private:
   /// @brief Dispatches all completion queue entries to their handlers.
   void handle_events();
 
+  /// @brief Operation that has been passed to the io_uring
+  struct submission {
+    uring_manager_ptr mgr; ///< Keeps the manager (and its buffers) alive
+    operation op;
+  };
+
   // Multiplexing variables
   struct io_uring uring_ {}; ///< The io_uring instance
+
+  /// Submissions without a (final) completion by their id
+  std::unordered_map<std::uint64_t, submission> submissions_;
 
   std::uint64_t current_submission_id_{0};
 };

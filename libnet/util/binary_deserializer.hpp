@@ -18,6 +18,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 namespace util {
@@ -100,6 +101,13 @@ private:
   void deserialize(T& container) {
     std::size_t size;
     deserialize(size);
+    // Check before resizing, as the size is untrusted input
+    using value_type = std::remove_pointer_t<decltype(container.data())>;
+    constexpr std::size_t min_element_size
+      = meta::trivially_serializable<value_type> ? sizeof(value_type) : 1;
+    if (size > (bytes_.size() / min_element_size)) {
+      throw std::runtime_error("Not enough bytes to deserialize container");
+    }
     if constexpr (meta::resizable<T>) {
       container.resize(size);
     }

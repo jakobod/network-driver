@@ -99,8 +99,8 @@ void kqueue_multiplexer::add(manager_base_ptr mgr, operation initial) {
 
 void kqueue_multiplexer::enable(manager_base& mgr, operation op) {
   LOG_TRACE();
-  LOG_DEBUG("Enabling mgr with ", NET_ARG2("id", mgr->handle().id),
-            " registered for ", NET_ARG2("mask", to_string(mgr->mask())),
+  LOG_DEBUG("Enabling mgr with ", NET_ARG2("id", mgr.handle().id),
+            " registered for ", NET_ARG2("mask", to_string(mgr.mask())),
             " for ", NET_ARG2("new_event", to_string(op)));
   if (!mgr.mask_add(op)) {
     return;
@@ -110,8 +110,8 @@ void kqueue_multiplexer::enable(manager_base& mgr, operation op) {
 
 void kqueue_multiplexer::disable(manager_base& mgr, operation op, bool remove) {
   LOG_TRACE();
-  LOG_DEBUG("Disabling mgr with ", NET_ARG2("id", mgr->handle().id),
-            " registered for ", NET_ARG2("mask", to_string(mgr->mask())),
+  LOG_DEBUG("Disabling mgr with ", NET_ARG2("id", mgr.handle().id),
+            " registered for ", NET_ARG2("mask", to_string(mgr.mask())),
             " for ", NET_ARG2("event", to_string(op)));
   if (!mgr.mask_del(op)) {
     return;
@@ -127,9 +127,6 @@ void kqueue_multiplexer::del(socket handle) {
   LOG_DEBUG("Deleting mgr with ", NET_ARG2("id", handle.id));
   mod(handle.id, EV_DELETE, operation::read_write);
   multiplexer_base::del(handle);
-  if (shutting_down_ && !multiplexer_base::has_managers()) {
-    running_ = false;
-  }
 }
 
 kqueue_multiplexer::manager_map::iterator
@@ -138,39 +135,24 @@ kqueue_multiplexer::del(manager_map::iterator it) {
   auto fd = it->second->handle().id;
   LOG_DEBUG("Deleting mgr with ", NET_ARG2("id", fd));
   mod(fd, EV_DELETE, operation::read_write);
-  auto new_it = multiplexer_base::del(it);
-  if (shutting_down_ && !multiplexer_base::has_managers()) {
-    running_ = false;
-  }
-  return new_it;
+  return multiplexer_base::del(it);
 }
 
 void kqueue_multiplexer::mod(int fd, int op, operation events) {
   LOG_TRACE();
   LOG_DEBUG("Modifying mgr with ", NET_ARG2("id", fd), ", ", NET_ARG(op),
             ", for ", NET_ARG2("events", to_string(events)));
-  static constexpr const auto to_kevent_filter
-    = [](net::operation op) -> int16_t {
-    switch (op) {
-      case net::operation::none:
-        return 0;
-      case net::operation::read:
-        return EVFILT_READ;
-      case net::operation::write:
-        return EVFILT_WRITE;
-      default:
-        return 0;
-    }
-  };
-
-  // kqueue may not add sockets for both reading and writing in a single call..
-  if (events == operation::read_write) {
-    mod(fd, op, operation::read);
-    mod(fd, op, operation::write);
-  } else {
+  // kqueue uses separate filters for reading and writing
+  const auto push = [&](std::int16_t filter) {
     event_type event;
-    EV_SET(&event, fd, to_kevent_filter(events), op, 0, 0, nullptr);
+    EV_SET(&event, fd, filter, op, 0, 0, nullptr);
     update_cache_.push_back(event);
+  };
+  if (contains(events, operation::read)) {
+    push(EVFILT_READ);
+  }
+  if (contains(events, operation::write)) {
+    push(EVFILT_WRITE);
   }
 }
 
@@ -237,13 +219,15 @@ void kqueue_multiplexer::handle_events(event_span events) {
 
   for (const auto& event : events) {
     const auto handle = socket{static_cast<net::socket_id>(event.ident)};
-    if (event.flags & EV_EOF) {
-      LOG_ERROR("EV_EOF on ", NET_ARG2("handle", handle.id), ": ",
-                util::last_error_as_string());
-      del(handle);
+    if (event.flags & EV_ERROR) {
+      // Reports failed changes, e.g., deleting the filters of a closed socket
+      LOG_DEBUG("EV_ERROR on ", NET_ARG2("handle", handle.id));
       continue;
     } else {
-      auto* mgr = manager<event_handler>(handle);
+      // EV_EOF needs no special handling: There may still be data to read, and
+      // the handlers notice the disconnect when reading or writing.
+      // Keeps the manager alive, as it may be removed while handling
+      const event_handler_ptr mgr{manager<event_handler>(handle)};
       if (!mgr) {
         LOG_ERROR("manager not found! This should never happen!");
         continue;

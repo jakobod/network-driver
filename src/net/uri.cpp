@@ -31,15 +31,30 @@ std::string_view extract_parts(std::vector<std::string_view>& dst,
 namespace net {
 
 uri::uri(std::string uri_string) : original_{std::move(uri_string)} {
-  // Get the scheme of the uri removing the slashes
-  auto parts = util::split(original_, "://");
-  if (parts.size() > 2) {
-    throw util::exception{util::error_code::parser_error,
-                          util::format("Failed to parse {0}", original_)};
-  }
+  parse();
+}
 
-  scheme_ = parts.front();
-  const auto fragments_remainder = extract_parts(fragments_, parts.back(), '#');
+uri::uri(const uri& other) : uri{other.original_} {
+  // nop
+}
+
+uri& uri::operator=(const uri& other) {
+  original_ = other.original_;
+  parse();
+  return *this;
+}
+
+void uri::parse() {
+  static constexpr std::string_view delimiter{"://"};
+  // Get the (optional) scheme of the uri removing the slashes
+  std::string_view remainder{original_};
+  scheme_ = {};
+  if (const auto pos = remainder.find(delimiter);
+      pos != std::string_view::npos) {
+    scheme_ = remainder.substr(0, pos);
+    remainder.remove_prefix(pos + delimiter.size());
+  }
+  const auto fragments_remainder = extract_parts(fragments_, remainder, '#');
   const auto queries_remainder = extract_parts(queries_, fragments_remainder,
                                                '?');
   const auto auth = extract_parts(path_, queries_remainder, '/');

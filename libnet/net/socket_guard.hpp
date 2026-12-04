@@ -52,8 +52,7 @@ public:
   /// @param other The guard to move from.
   /// @return Reference to this.
   socket_guard& operator=(socket_guard&& other) noexcept {
-    socket_guard tmp{std::move(other)};
-    std::swap(*this, tmp);
+    reset(other.release());
     return *this;
   }
 

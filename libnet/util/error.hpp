@@ -40,7 +40,7 @@ public:
   /// @param args Format arguments to substitute into the format string.
   template <class... Arguments>
   error(error_code code, std::string form, Arguments... args)
-    : error{code, format(std::move(form), std::move(args)...)} {
+    : error{code, util::format(std::move(form), std::move(args)...)} {
     // nop
   }
 

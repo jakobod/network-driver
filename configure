@@ -59,6 +59,26 @@ CMakeBuildDir=""
 CMakeCacheEntries=""
 CMakeGenerator=""
 
+print_help() {
+  cat <<HELP
+Usage: $0 [options]
+
+Configures the project in the directory "build".
+
+  --help                    Show this help
+  --build-type=TYPE         CMake build type, e.g. Debug or Release
+  --compiler=PATH           C++ compiler to use
+  --generator=NAME          CMake generator, e.g. Ninja
+  --log-level=LEVEL         trace, debug, warning, error or none
+  --openssl-root-dir=PATH   OpenSSL location (not used while TLS is disabled)
+
+Features, disabled by default (--enable-FEATURE, --disable-FEATURE):
+  testing                   Build the tests
+  uring                     io_uring support (Linux only)
+  assertions                Runtime assertions
+HELP
+}
+
 # Parse user input.
 while [ $# -ne 0 ]; do
   # Fetch the option argument.
@@ -70,6 +90,10 @@ while [ $# -ne 0 ]; do
   esac
   # Consume current input.
   case "$1" in
+    --help|-h)
+      print_help
+      exit 0
+      ;;
     --build-type=*)
       append_cache_entry CMAKE_BUILD_TYPE STRING "$optarg"
       ;;

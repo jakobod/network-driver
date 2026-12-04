@@ -11,6 +11,7 @@
 #include "util/error_or.hpp"
 #include "util/exception.hpp"
 
+#include <memory>
 #include <ranges>
 #include <string>
 #include <vector>
@@ -37,4 +38,22 @@ TEST(uri_test, parse) {
   const std::vector<std::string> fragments{"fragment"};
   ASSERT_TRUE(
     std::equal(fragments.begin(), fragments.end(), uri.fragments().begin()));
+}
+
+TEST(uri_test, copy_does_not_refer_to_source) {
+  auto source = std::make_unique<net::uri>("tcp://127.0.0.1:80/path");
+  const net::uri copy{*source};
+  const auto* begin = copy.original().data();
+  const auto* end = begin + copy.original().size();
+  EXPECT_GE(copy.scheme().data(), begin);
+  EXPECT_LT(copy.scheme().data(), end);
+  source.reset();
+  EXPECT_EQ(copy.scheme(), "tcp");
+}
+
+TEST(uri_test, optional_scheme_and_nested_uri) {
+  const net::uri no_scheme{"127.0.0.1:80/a"};
+  EXPECT_EQ(no_scheme.scheme(), "");
+  EXPECT_EQ(no_scheme.authority().port(), 80);
+  EXPECT_NO_THROW(net::uri{"tcp://1.2.3.4:80/?next=http://x"});
 }

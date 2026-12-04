@@ -62,18 +62,6 @@ public:
   /// descriptor.
   virtual ~epoll_multiplexer();
 
-  /// @brief Copy constructor.
-  epoll_multiplexer(const epoll_multiplexer& other) = default;
-
-  /// @brief Move constructor.
-  epoll_multiplexer(epoll_multiplexer&& other) noexcept = default;
-
-  /// @brief Copy assignment.
-  epoll_multiplexer& operator=(const epoll_multiplexer& other) = default;
-
-  /// @brief Move assignment.
-  epoll_multiplexer& operator=(epoll_multiplexer&& other) noexcept = default;
-
   /// @brief Initializes the epoll multiplexer with the given configuration.
   /// Creates an epoll file descriptor and sets up event monitoring.
   /// @param factory Factory function for creating event handlers.
@@ -113,7 +101,7 @@ private:
 
   /// @brief Unregisters a socket manager from the epoll set.
   /// @param handle The socket identifier.
-  void del(socket handle);
+  void del(socket handle) override;
 
   /// @brief Unregisters a socket manager using an iterator.
   /// @param it Iterator to the manager in the manager map.

@@ -10,8 +10,17 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_CXX_STANDARD": "26",
         "CMAKE_CXX_STANDARD_REQUIRED": "ON",
+        "LIB_NET_ENABLE_ASSERTIONS": "ON",
         "LIB_NET_ENABLE_TESTS": "ON",
         "LIB_NET_ENABLE_URING": "ON"
+      }
+    },
+    {
+      "name": "macos",
+      "description": "Default build without io_uring, which requires Linux",
+      "inherits": "default",
+      "cacheVariables": {
+        "LIB_NET_ENABLE_URING": "OFF"
       }
     },
     {
@@ -19,24 +28,26 @@
       "description": "Release build using Ninja",
       "inherits": "default",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
+        "CMAKE_BUILD_TYPE": "Release",
+        "LIB_NET_ENABLE_ASSERTIONS": "OFF"
       }
     },
     {
       "name": "clang",
-      "description": "Build with Clang-18 and Ninja",
+      "description": "Build with Clang and Ninja",
       "inherits": "default",
       "cacheVariables": {
-        "CMAKE_CXX_COMPILER": "clang++-18",
-        "CMAKE_C_COMPILER": "clang-18"
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_C_COMPILER": "clang"
       }
     },
     {
       "name": "clang-release",
-      "description": "Release build with Clang-18",
+      "description": "Release build with Clang",
       "inherits": "clang",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
+        "CMAKE_BUILD_TYPE": "Release",
+        "LIB_NET_ENABLE_ASSERTIONS": "OFF"
       }
     }
   ],
@@ -44,6 +55,10 @@
     {
       "name": "default",
       "configurePreset": "default"
+    },
+    {
+      "name": "macos",
+      "configurePreset": "macos"
     },
     {
       "name": "release",
@@ -63,7 +78,7 @@
       "name": "default",
       "configurePreset": "default",
       "output": {
-        "outputOnFailure": "verbose"
+        "outputOnFailure": true
       }
     }
   ]

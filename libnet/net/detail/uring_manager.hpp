@@ -46,14 +46,14 @@ public:
   /// @brief Copy construction is deleted.
   uring_manager(const uring_manager&) = delete;
 
-  /// @brief Move constructor.
-  uring_manager(uring_manager&& mgr) noexcept = default;
+  /// @brief Move construction is deleted.
+  uring_manager(uring_manager&& mgr) noexcept = delete;
 
   /// @brief Copy assignment is deleted.
   uring_manager& operator=(const uring_manager&) = delete;
 
-  /// @brief Move assignment.
-  uring_manager& operator=(uring_manager&& other) noexcept = default;
+  /// @brief Move assignment is deleted.
+  uring_manager& operator=(uring_manager&& other) noexcept = delete;
 
   // -- Event handling ---------------------------------------------------------
 

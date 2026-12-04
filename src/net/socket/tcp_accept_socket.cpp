@@ -50,6 +50,11 @@ util::error_or<acceptor_pair> make_tcp_accept_socket(const ip::v4_endpoint& ep,
                        util::last_error_as_string());
   }
   auto guard = make_socket_guard(sock);
+  // Allows for restarting while old connections are still in TIME_WAIT
+  if (!reuseaddr(sock, true))
+    return util::error{util::error_code::socket_operation_failed,
+                       "Failed to set reuseaddr: {0}",
+                       last_socket_error_as_string()};
   if (auto err = bind(sock, ep))
     return err;
   if (auto err = listen(sock, conn_backlog))

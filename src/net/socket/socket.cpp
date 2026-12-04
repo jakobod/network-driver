@@ -44,9 +44,7 @@ void shutdown(socket hdl, operation how) {
         return SHUT_RDWR;
     }
   };
-  if ((hdl == invalid_socket)
-      && ((how != operation::read) && (how != operation::write)
-          && (how != operation::read_write) && (how != operation::accept))) {
+  if (hdl == invalid_socket) {
     return;
   }
   ::shutdown(hdl.id, to_shutdown_flag(how));
