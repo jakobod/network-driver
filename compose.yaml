@@ -1,0 +1,11 @@
+# Usage: docker compose run --rm dev
+
+services:
+  dev:
+    build: .
+    working_dir: /src
+    volumes:
+      - .:/src
+    security_opt:
+      # The default profile of Docker blocks io_uring
+      - seccomp=unconfined

@@ -1,46 +1,43 @@
-############################################################
-# Dockerfile for Jenkins 
-# Based on Ubuntu 20.04
-############################################################
+# Development environment, used by compose.yaml and the dev container
 
-FROM ubuntu:24.04
+FROM fedora:45
 
-# Disable blocking user input prompt while updating
-ARG DEBIAN_FRONTEND=noninteractive
 ENV TZ=Europe/Berlin
 
-# Update image and install required packages
-RUN apt-get update && apt-get install -y apt-utils
-
-# Update image and install required packages
-RUN apt-get update && apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends \
-    build-essential \
-    gcc-14 \
-    g++-14 \
-    clang-18 \
-    clang-format \
-    clang-tidy \
+RUN dnf upgrade -y --refresh \
+    && dnf install -y --setopt=install_weak_deps=False \
+    # Compilers and sanitizers
+    gcc-c++ \
+    libasan \
+    libtsan \
+    libubsan \
+    clang \
+    clang-tools-extra \
+    compiler-rt \
     llvm \
-    git \
+    # Build tools
     cmake \
     make \
     ninja-build \
-    pkg-config \
-    libssl-dev \
-    liburing-dev \
-    vim \
-    nano \
-    zsh \
+    pkgconf-pkg-config \
+    git \
+    # Libraries
+    liburing-devel \
+    openssl-devel \
+    # Debugging
     gdb \
     valgrind \
+    # Shell and editors
     curl \
+    nano \
+    procps-ng \
+    tzdata \
+    vim \
     wget \
-    ca-certificates \
-    && apt-get clean && rm -rf /var/lib/apt/lists/*
+    zsh \
+    && dnf clean all
 
-# # Add jenkins user
-RUN useradd -ms /bin/zsh jenkins
-USER jenkins
-WORKDIR /home/jenkins
-RUN wget -O /home/jenkins/.zshrc https://grml.org/console/zshrc
+RUN useradd --create-home --shell /bin/zsh dev
+USER dev
+WORKDIR /home/dev
+ADD --chown=dev:dev https://grml.org/console/zshrc .zshrc

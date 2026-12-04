@@ -4,20 +4,16 @@ This is a project I work on in my free time. It may be useful to some, but I jus
 
 # Requirements
 
-- C++20
+- C++26 (tested with GCC 16, Clang 23 and Apple Clang 21)
 - Linux >= 2.6.2 (Epoll introduced EPOLLONESHOT with this version)
-- CMake
+- CMake >= 3.25
 - Threads
-- OpenSSL (I may relax this with a config option for people that don't want encrypted transport)
 
 # How to
 building the project is accomplished by doing
 ```
-// On linux this is sufficient
+# See ./configure --help for all options
 ./configure
-// On MacOS the OpenSSL root directory must be specified
-./configure --openssl-root-dir=$(brew --prefix openssl)
-
 make -C build -j$(nproc)
 ```
 
@@ -26,6 +22,14 @@ If one wants to build tests, they have to be enabled explicitly
 ./configure --enable-testing
 make -C build -j$(nproc)
 make -C build test
+```
+
+The development container has all compilers and libraries, and allows io_uring
+```
+docker compose run --rm dev
+cmake --preset default -B build/linux   # or: --preset clang
+cmake --build build/linux
+build/linux/lib_net_test
 ```
 
 There are many tests bundled with this project, but they may not provide a good base to start. Have a look at my [benchmark](https://github.com/jakobod/network-driver-benchmark) repo where I actually put the whole stack to some use. 
