@@ -12,9 +12,13 @@
 
 #include <array>
 #include <cstdio>
+#include <format>
 #include <fstream>
+#include <string>
 #include <string_view>
 #include <utility>
+
+#include <unistd.h>
 
 using namespace std::string_literals;
 
@@ -35,8 +39,9 @@ const std::array<std::pair<std::string, config::entry_type>, 4> sample_entries{
 };
 
 struct temp_file {
-  temp_file(std::string path, std::string_view content)
-    : path_{std::move(path)} {
+  // Unique per process, so that parallel runs of a test don't interfere
+  temp_file(std::string_view path, std::string_view content)
+    : path_{std::format("{}.{}", path, ::getpid())} {
     std::ofstream os{path_};
     os << content;
   }
@@ -69,9 +74,9 @@ TEST(config, get) {
   const util::config cfg = create_sample_config();
 
   std::string str;
-  bool boolean;
-  std::int64_t integer;
-  double floating;
+  bool boolean{false};
+  std::int64_t integer{0};
+  double floating{0.0};
 
   ASSERT_NO_THROW(str = *cfg.get<std::string>(key1));
   ASSERT_NO_THROW(boolean = *cfg.get<bool>(key2));
