@@ -30,8 +30,8 @@ struct manager_base_test : public testing::Test {
     : sockets{stream_socket{invalid_socket_id},
               stream_socket{invalid_socket_id}} {
     sockets = UNPACK_EXPRESSION(net::make_stream_socket_pair());
-    EXPECT_TRUE(nonblocking(sockets.first, true));
-    EXPECT_TRUE(nonblocking(sockets.second, true));
+    EXPECT_EQ(nonblocking(sockets.first, true), std::error_code{});
+    EXPECT_EQ(nonblocking(sockets.second, true), std::error_code{});
   }
 
   stream_socket_pair sockets;

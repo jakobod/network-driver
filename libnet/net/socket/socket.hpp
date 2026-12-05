@@ -100,6 +100,13 @@ int last_socket_error();
 /// @return true if the error is temporary, false otherwise.
 bool last_socket_error_is_temporary();
 
+/// @brief Checks whether an error is temporary.
+/// Determines if the error indicates a temporary condition that may succeed on
+/// retry.
+/// @param err The error to check.
+/// @return true if the error is a temporary system error, false otherwise.
+[[nodiscard]] bool is_temporary(std::error_code err) noexcept;
+
 /// @brief Returns the last socket error as a human-readable string.
 /// @return A descriptive error message for the last socket error.
 std::string last_socket_error_as_string();
@@ -107,8 +114,8 @@ std::string last_socket_error_as_string();
 /// @brief Enables or disables nonblocking mode on a socket.
 /// @param x The socket to modify.
 /// @param new_value true to enable nonblocking mode, false to disable.
-/// @return true if the operation succeeded, false otherwise.
-bool nonblocking(socket x, bool new_value);
+/// @return An error if changing the mode failed, success otherwise.
+[[nodiscard]] std::error_code nonblocking(socket x, bool new_value);
 
 /// @brief Returns the port number of the specified socket.
 /// @param x The socket to query.
@@ -119,7 +126,7 @@ bool nonblocking(socket x, bool new_value);
 /// Allows reusing a port that is in TIME_WAIT state.
 /// @param x The socket to modify.
 /// @param new_value true to enable SO_REUSEADDR, false to disable.
-/// @return true if the operation succeeded, false otherwise.
-bool reuseaddr(socket x, bool new_value);
+/// @return An error if setting the option failed, success otherwise.
+[[nodiscard]] std::error_code reuseaddr(socket x, bool new_value);
 
 } // namespace net

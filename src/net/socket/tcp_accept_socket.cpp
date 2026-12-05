@@ -32,12 +32,16 @@ std::error_code listen(tcp_accept_socket sock, int conn_backlog) {
   return {};
 }
 
-tcp_stream_socket accept(tcp_accept_socket sock) {
+std::expected<tcp_stream_socket, std::error_code>
+accept(tcp_accept_socket sock) {
   LOG_DEBUG("accept on ", NET_ARG2("socket", sock.id));
   sockaddr_in cli = {};
   socklen_t len = sizeof(sockaddr_in);
-  return tcp_stream_socket{
-    ::accept(sock.id, reinterpret_cast<sockaddr*>(&cli), &len)};
+  const auto res = ::accept(sock.id, reinterpret_cast<sockaddr*>(&cli), &len);
+  if (res == invalid_socket_id) {
+    return std::unexpected{std::error_code{errno, std::system_category()}};
+  }
+  return tcp_stream_socket{res};
 }
 
 std::expected<acceptor_pair, std::error_code>
@@ -54,8 +58,7 @@ make_tcp_accept_socket(const ip::v4_endpoint& ep, const int conn_backlog) {
   }
   auto guard = make_socket_guard(sock);
   // Allows for restarting while old connections are still in TIME_WAIT
-  if (!reuseaddr(sock, true)) {
-    const std::error_code err{errno, std::system_category()};
+  if (auto err = reuseaddr(sock, true)) {
     LOG_ERROR("Failed to set reuseaddr: ", err.message());
     return std::unexpected{err};
   }

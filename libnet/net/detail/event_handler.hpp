@@ -42,8 +42,7 @@ public:
     if (auto err = manager_base::init(cfg)) {
       return err;
     }
-    if (!nonblocking(handle(), true)) {
-      const std::error_code err{errno, std::system_category()};
+    if (auto err = nonblocking(handle(), true)) {
       LOG_ERROR("Failed to set nonblocking: ", err.message());
       return err;
     }

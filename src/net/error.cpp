@@ -19,7 +19,7 @@ public:
   std::string message(int value) const override {
     switch (static_cast<net::error>(value)) {
       case net::error::already_initialized:
-        return "multiplexer_base was already initialized";
+        return "The multiplexer is already initialized";
       case net::error::invalid_octet_count:
         return "Parsing to v4_address failed: needs exactly 4 octets";
       case net::error::invalid_octet:
@@ -28,7 +28,7 @@ public:
         return "Parsing to v4_endpoint failed: needs address and port, "
                "separated by ':'";
       case net::error::invalid_port:
-        return "Could not parse the port";
+        return "The port is not a number between 0 and 65535";
       case net::error::openssl_error:
         return "OpenSSL operation failed";
     }

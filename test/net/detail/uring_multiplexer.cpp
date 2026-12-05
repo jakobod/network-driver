@@ -238,7 +238,7 @@ TEST_F(uring_multiplexer_test, manager_removed_after_disconnect) {
 TEST_F(uring_multiplexer_test, event_handling) {
   // Connect to the multiplexer and trigger it for accepting the connection
   const socket_guard guard{connect_to_mpx()};
-  ASSERT_TRUE(nonblocking(guard.get(), true));
+  ASSERT_EQ(nonblocking(guard.get(), true), std::error_code{});
   enable_register_for_writing();
   ASSERT_TRUE(poll_until([this] {
     return (mpx.num_socket_managers() == (default_num_socket_managers + 1));
@@ -306,7 +306,7 @@ TEST_F(uring_multiplexer_test, more_submissions_than_ring_entries) {
 TEST_F(uring_multiplexer_test, releases_managers_on_destruction) {
   auto sockets = UNPACK_EXPRESSION(make_stream_socket_pair());
   const socket_guard guard{sockets.second};
-  ASSERT_TRUE(nonblocking(guard.get(), true));
+  ASSERT_EQ(nonblocking(guard.get(), true), std::error_code{});
   {
     detail::uring_multiplexer other;
     auto factory = [](net::socket,

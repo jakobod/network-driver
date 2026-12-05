@@ -44,8 +44,8 @@ make_stream_socket_pair();
 /// Sends periodic probes to detect broken connections.
 /// @param x The stream socket to modify.
 /// @param new_value true to enable keepalive, false to disable.
-/// @return true if the operation succeeded, false otherwise.
-bool keepalive(stream_socket x, bool new_value);
+/// @return An error if setting the option failed, success otherwise.
+[[nodiscard]] std::error_code keepalive(stream_socket x, bool new_value);
 
 /// @brief Receives data from a stream socket.
 /// Reads up to buf.size() bytes from the socket.

@@ -43,7 +43,7 @@ TEST_F(udp_datagram_socket_test, write) {
   // Create send socket
   auto [send_sock, send_port] = UNPACK_EXPRESSION(make_udp_datagram_socket(0));
   auto send_guard = net::make_socket_guard(send_sock);
-  ASSERT_TRUE(nonblocking(send_sock, true));
+  ASSERT_EQ(nonblocking(send_sock, true), std::error_code{});
   const v4_endpoint src_ep{localhost, send_port};
   // Create send socket
   auto [recv_sock, recv_port] = UNPACK_EXPRESSION(make_udp_datagram_socket(0));

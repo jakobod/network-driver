@@ -36,7 +36,7 @@ TEST(error_test, category) {
 
 TEST(error_test, messages) {
   EXPECT_EQ(std::error_code{error::already_initialized}.message(),
-            "multiplexer_base was already initialized");
+            "The multiplexer is already initialized");
   EXPECT_EQ(std::error_code{error::invalid_octet_count}.message(),
             "Parsing to v4_address failed: needs exactly 4 octets");
   EXPECT_EQ(std::error_code{error::invalid_octet}.message(),
@@ -45,7 +45,7 @@ TEST(error_test, messages) {
             "Parsing to v4_endpoint failed: needs address and port, separated "
             "by ':'");
   EXPECT_EQ(std::error_code{error::invalid_port}.message(),
-            "Could not parse the port");
+            "The port is not a number between 0 and 65535");
   EXPECT_EQ(std::error_code{error::openssl_error}.message(),
             "OpenSSL operation failed");
   EXPECT_EQ(error_category().message(0), "Unknown error");

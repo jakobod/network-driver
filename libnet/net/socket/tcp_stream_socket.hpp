@@ -38,7 +38,7 @@ make_connected_tcp_stream_socket(const ip::v4_endpoint& ep);
 /// are buffered and sent together.
 /// @param x The TCP stream socket to configure.
 /// @param new_value True to disable Nagle's algorithm, false to enable it.
-/// @return True if the operation succeeded, false otherwise.
-bool nodelay(tcp_stream_socket x, bool new_value);
+/// @return An error if setting the option failed, success otherwise.
+[[nodiscard]] std::error_code nodelay(tcp_stream_socket x, bool new_value);
 
 } // namespace net

@@ -97,7 +97,7 @@ struct event_stream_transport_test : public testing::Test, public test_data {
   }
 
   void SetUp() override {
-    ASSERT_TRUE(nonblocking(sockets.second, true));
+    ASSERT_EQ(nonblocking(sockets.second, true), std::error_code{});
     ASSERT_EQ(mgr.init(cfg), std::error_code{});
   }
 

@@ -43,7 +43,7 @@ std::expected<stream_socket_pair, std::error_code> make_stream_socket_pair() {
   return std::make_pair(stream_socket{sockets[0]}, stream_socket{sockets[1]});
 }
 
-bool keepalive(stream_socket hdl, bool new_value) {
+std::error_code keepalive(stream_socket hdl, bool new_value) {
   LOG_DEBUG(
     "keepalive on ", NET_ARG2("socket", hdl.id), ", ", NET_ARG(new_value));
   int value = new_value ? 1 : 0;
@@ -52,7 +52,10 @@ bool keepalive(stream_socket hdl, bool new_value) {
                         SO_KEEPALIVE,
                         &value,
                         static_cast<unsigned>(sizeof(value)));
-  return res == 0;
+  if (res != 0) {
+    return {errno, std::system_category()};
+  }
+  return {};
 }
 
 ptrdiff_t read(stream_socket hdl, util::byte_span buf) {

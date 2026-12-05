@@ -95,7 +95,7 @@ struct multiplexer_test : public testing::Test {
   tcp_stream_socket connect_to_mpx() {
     auto sock = UNPACK_EXPRESSION(make_connected_tcp_stream_socket(
       v4_endpoint{v4_address::localhost, mpx.port()}));
-    EXPECT_TRUE(nonblocking(sock, true));
+    EXPECT_EQ(nonblocking(sock, true), std::error_code{});
     return sock;
   }
 

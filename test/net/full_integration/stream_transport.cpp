@@ -83,7 +83,7 @@ struct stream_transport_full_integration : public testing::Test {
       return mpx->num_socket_managers() >= (default_num_socket_managers + 1);
     });
     ASSERT_TRUE(res);
-    ASSERT_TRUE(nonblocking(*socket, true));
+    ASSERT_EQ(nonblocking(*socket, true), std::error_code{});
   }
 
   void TearDown() override {

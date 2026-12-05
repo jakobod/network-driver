@@ -47,18 +47,21 @@ make_connected_tcp_stream_socket(const ip::v4_endpoint& ep) {
   return guard.release();
 }
 
-bool nodelay(tcp_stream_socket hdl, bool new_value) {
-  LOG_DEBUG("keepalive on ",
+std::error_code nodelay(tcp_stream_socket hdl, bool new_value) {
+  LOG_DEBUG("nodelay on ",
             NET_ARG2("tcp_stream_socket", hdl.id),
             ", ",
             NET_ARG(new_value));
   int flag = new_value ? 1 : 0;
-  return ((setsockopt(hdl.id,
-                      IPPROTO_TCP,
-                      TCP_NODELAY,
-                      reinterpret_cast<const void*>(&flag),
-                      static_cast<int>(sizeof(flag))))
-          == 0);
+  const auto res = setsockopt(hdl.id,
+                              IPPROTO_TCP,
+                              TCP_NODELAY,
+                              reinterpret_cast<const void*>(&flag),
+                              static_cast<int>(sizeof(flag)));
+  if (res != 0) {
+    return {errno, std::system_category()};
+  }
+  return {};
 }
 
 } // namespace net

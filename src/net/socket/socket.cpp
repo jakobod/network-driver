@@ -71,11 +71,18 @@ int last_socket_error() {
 }
 
 bool last_socket_error_is_temporary() {
-  auto code = last_socket_error();
+  return is_temporary(
+    std::error_code{last_socket_error(), std::system_category()});
+}
+
+bool is_temporary(std::error_code err) noexcept {
+  if (err.category() != std::system_category()) {
+    return false;
+  }
 #if EAGAIN == EWOULDBLOCK
-  return code == EAGAIN;
+  return err.value() == EAGAIN;
 #else
-  return code == EAGAIN || code == EWOULDBLOCK;
+  return err.value() == EAGAIN || err.value() == EWOULDBLOCK;
 #endif
 }
 
@@ -83,15 +90,18 @@ std::string last_socket_error_as_string() {
   return std::strerror(errno);
 }
 
-bool nonblocking(socket hdl, bool new_value) {
+std::error_code nonblocking(socket hdl, bool new_value) {
   LOG_DEBUG(
     "nonblocking on ", NET_ARG2("socket", hdl.id), ", ", NET_ARG(new_value));
   auto flags = fcntl(hdl.id, F_GETFL, 0);
   if (flags == -1) {
-    return false;
+    return {errno, std::system_category()};
   }
   flags = new_value ? (flags | O_NONBLOCK) : (flags & ~O_NONBLOCK);
-  return (fcntl(hdl.id, F_SETFL, flags) == 0);
+  if (fcntl(hdl.id, F_SETFL, flags) != 0) {
+    return {errno, std::system_category()};
+  }
+  return {};
 }
 
 std::expected<uint16_t, std::error_code> port_of(socket x) {
@@ -105,7 +115,7 @@ std::expected<uint16_t, std::error_code> port_of(socket x) {
   return ntohs(sin.sin_port);
 }
 
-bool reuseaddr(socket sock, bool new_value) {
+std::error_code reuseaddr(socket sock, bool new_value) {
   LOG_DEBUG(
     "reuseaddr on ", NET_ARG2("socket", sock.id), ", ", NET_ARG(new_value));
   int on = new_value ? 1 : 0;
@@ -114,7 +124,10 @@ bool reuseaddr(socket sock, bool new_value) {
                               SO_REUSEADDR,
                               reinterpret_cast<const void*>(&on),
                               static_cast<unsigned>(sizeof(on)));
-  return res == 0;
+  if (res != 0) {
+    return {errno, std::system_category()};
+  }
+  return {};
 }
 
 } // namespace net

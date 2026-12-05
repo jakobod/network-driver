@@ -26,6 +26,8 @@ enum class error : int {
   /// The port of an endpoint is not a number between 0 and 65535.
   invalid_port,
   /// An OpenSSL operation failed.
+  /// Reserved for the TLS transport, which is planned to return; keep it
+  /// although nothing uses it yet.
   openssl_error,
 };
 

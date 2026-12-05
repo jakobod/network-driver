@@ -47,18 +47,17 @@ manager_result acceptor<event_handler>::handle_read_event() {
   LOG_DEBUG("event_acceptor handling read event ",
             NET_ARG2("accept_handle", accept_handle.id));
   const auto accepted = accept(accept_handle);
-  if (accepted == invalid_socket) {
-    if (net::last_socket_error_is_temporary()) {
+  if (!accepted) {
+    const auto& err = accepted.error();
+    if (is_temporary(err)) {
       return manager_result::ok;
-    } else {
-      const std::error_code err{errno, std::system_category()};
-      LOG_ERROR("accept returned an invalid socket: ", err.message());
-      handle_error(err);
-      return manager_result::error;
     }
+    LOG_ERROR("accept failed: ", err.message());
+    handle_error(err);
+    return manager_result::error;
   }
-  LOG_DEBUG("event_acceptor connection ", NET_ARG2("new_handle", accepted.id));
-  return base::handle_accepted(accepted);
+  LOG_DEBUG("event_acceptor connection ", NET_ARG2("new_handle", accepted->id));
+  return base::handle_accepted(*accepted);
 }
 
 #if defined(LIB_NET_URING)

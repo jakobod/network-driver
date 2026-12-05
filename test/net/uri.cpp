@@ -67,7 +67,7 @@ TEST(uri_test, invalid_authority_throws_with_reason) {
      "Parsing to v4_address failed: failed to parse octet '999'"},
     {"tcp://1.2.3.4",
      "Parsing to v4_endpoint failed: needs address and port, separated by ':'"},
-    {"tcp://1.2.3.4:x", "Could not parse the port"},
+    {"tcp://1.2.3.4:x", "The port is not a number between 0 and 65535"},
   };
   for (const auto& [str, reason] : cases) {
     try {

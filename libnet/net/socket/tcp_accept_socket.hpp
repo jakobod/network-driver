@@ -42,8 +42,11 @@ using acceptor_pair = std::pair<tcp_accept_socket, uint16_t>;
 /// Blocks until a client connection is available. The returned socket
 /// represents the new client connection.
 /// @param sock The listening TCP accept socket.
-/// @return A new tcp_stream_socket representing the accepted client connection.
-tcp_stream_socket accept(tcp_accept_socket sock);
+/// @return A new tcp_stream_socket representing the accepted client connection,
+/// or the error of the failed system call. For nonblocking sockets, the error
+/// satisfies is_temporary() if no connection is pending.
+[[nodiscard]] std::expected<tcp_stream_socket, std::error_code>
+accept(tcp_accept_socket sock);
 
 /// @brief Creates and listens on a TCP socket bound to the specified endpoint.
 /// The socket is automatically set to listen mode with the specified backlog.
