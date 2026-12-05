@@ -13,8 +13,10 @@
 #include "net/ip/v4_address.hpp"
 
 #include <cstddef>
+#include <expected>
 #include <netinet/ip.h>
 #include <string>
+#include <system_error>
 
 namespace net::ip {
 
@@ -94,7 +96,8 @@ std::string to_string(const v4_endpoint& addr);
 /// Expects colon-separated format: address:port (e.g., "192.168.1.1:8080").
 /// @param str The string to parse.
 /// @return The parsed endpoint on success, or an error on failure.
-util::error_or<v4_endpoint> parse_v4_endpoint(std::string_view str);
+[[nodiscard]] std::expected<v4_endpoint, std::error_code>
+parse_v4_endpoint(std::string_view str);
 
 /// @relates v4_endpoint
 /// @brief Converts an IPv4 endpoint to a socket address structure.

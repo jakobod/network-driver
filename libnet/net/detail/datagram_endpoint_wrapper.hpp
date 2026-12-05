@@ -14,6 +14,7 @@
 #include "net/detail/transport_base.hpp"
 
 #include <ranges>
+#include <system_error>
 
 namespace net::detail {
 
@@ -56,7 +57,7 @@ public:
     // nop
   }
 
-  util::error init(auto& parent, const util::config& cfg) {
+  [[nodiscard]] std::error_code init(auto& parent, const util::config& cfg) {
     parent_wrapper wrapper{parent, *this};
     return next_layer_.init(wrapper, cfg);
   }

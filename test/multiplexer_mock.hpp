@@ -10,9 +10,8 @@
 
 #include "net/detail/multiplexer_base.hpp"
 
-#include "util/error.hpp"
-
 #include <gtest/gtest.h>
+#include <system_error>
 
 struct multiplexer_mock : public net::detail::multiplexer_base {
   void add(net::detail::manager_base_ptr, net::operation) override {}
@@ -27,9 +26,9 @@ public:
 
   void disable(net::detail::manager_base&, net::operation, bool) override {}
 
-  util::error poll_once(bool) override { return util::none; }
+  std::error_code poll_once(bool) override { return {}; }
 
-  void handle_error(util::error err) override {
+  void handle_error(std::error_code err) override {
     FAIL() << "There should be no errors! But got: " << err << std::endl;
   }
 };

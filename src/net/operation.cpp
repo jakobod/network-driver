@@ -9,6 +9,8 @@
 #include "net/operation.hpp"
 #include "util/format.hpp"
 
+#include <format>
+#include <ostream>
 #include <string>
 #include <vector>
 
@@ -42,7 +44,7 @@ std::string to_string(operation op) {
     parts.emplace_back("poll_write");
   }
 
-  return util::format("operation::[{0}]", util::join(parts, '|'));
+  return std::format("operation::[{}]", util::join(parts, '|'));
 }
 
 std::ostream& operator<<(std::ostream& os, operation op) {

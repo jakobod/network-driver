@@ -14,6 +14,8 @@
 #include "net/socket/socket.hpp"
 
 #include <cstddef>
+#include <expected>
+#include <system_error>
 #include <utility>
 
 struct iovec;
@@ -37,7 +39,7 @@ using pipe_socket_pair = std::pair<pipe_socket, pipe_socket>;
 /// (second). They are connected such that data written to the second can be
 /// read from the first.
 /// @return Either a pipe_socket_pair with connected sockets or an error.
-[[nodiscard]] util::error_or<pipe_socket_pair> make_pipe();
+[[nodiscard]] std::expected<pipe_socket_pair, std::error_code> make_pipe();
 
 /// @brief Reads data from a pipe socket (receiving side).
 /// Retrieves data sent to this pipe from its peer.

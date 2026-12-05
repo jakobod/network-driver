@@ -8,8 +8,6 @@
 
 #include "util/cli_parser.hpp"
 
-#include "util/format.hpp"
-
 #include <compare>
 #include <iostream>
 #include <span>

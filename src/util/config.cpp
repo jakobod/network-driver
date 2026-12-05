@@ -8,12 +8,13 @@
 
 #include "util/config.hpp"
 
-#include "util/exception.hpp"
 #include "util/format.hpp"
 
 #include <algorithm>
+#include <format>
 #include <fstream>
 #include <stack>
+#include <stdexcept>
 #include <string_view>
 
 using dictionary = util::config::dictionary;
@@ -64,8 +65,8 @@ void add_entry(std::string key, std::string_view value, const std::string& line,
   if (util::parse(value, t)) {
     dict.emplace(std::move(key), t);
   } else {
-    throw util::exception{util::error_code::parser_error,
-                          "Error while parsing config line=\"" + line + "\""};
+    throw std::runtime_error{
+      std::format("Error while parsing config line=\"{}\"", line)};
   }
 }
 
@@ -77,8 +78,8 @@ void parse_line(const std::string& prefix, const std::string& line,
                 dictionary& dict) {
   const auto parts = util::split(line, '=');
   if ((parts.size() != 2) || parts.front().empty() || parts.back().empty()) {
-    throw util::exception{util::error_code::parser_error,
-                          "Error while parsing config line=\"" + line + "\""};
+    throw std::runtime_error{
+      std::format("Error while parsing config line=\"{}\"", line)};
   }
 
   auto key = prefix;
@@ -117,8 +118,7 @@ dictionary parse_file(const std::string& config_path) {
       prefix.append(new_scope);
     } else if (line.find('}') != std::string::npos) {
       if (prefix_lengths.empty()) {
-        throw util::exception{util::error_code::parser_error,
-                              "Unexpected '}' in config"};
+        throw std::runtime_error{"Unexpected '}' in config"};
       }
       prefix.resize(prefix.size() - prefix_lengths.top());
       prefix_lengths.pop();

@@ -17,7 +17,6 @@
 #include "net/ip/v4_endpoint.hpp"
 
 #include "util/config.hpp"
-#include "util/error_or.hpp"
 #include "util/logger.hpp"
 
 namespace net::detail {
@@ -159,8 +158,8 @@ multiplexer_base::del(manager_map::iterator it) {
 
 // -- Error handling -----------------------------------------------------------
 
-void multiplexer_base::handle_error([[maybe_unused]] util::error err) {
-  LOG_ERROR(err);
+void multiplexer_base::handle_error([[maybe_unused]] std::error_code err) {
+  LOG_ERROR(err.message());
   shutdown();
 }
 

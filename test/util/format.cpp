@@ -13,30 +13,6 @@
 #include <algorithm>
 #include <array>
 
-TEST(format_test, replace_single_string) {
-  const auto res = util::format("Hello {0}", "World");
-  ASSERT_EQ("Hello World", res);
-}
-
-TEST(format_test, replace_multiple_strings) {
-  const auto res = util::format("{0} {1}", "Hello", "World");
-  ASSERT_EQ("Hello World", res);
-}
-
-TEST(format_test, replace_same_string_multiple_times) {
-  const auto res = util::format("{0} {0} {1} {1}", "Hello", "World");
-  ASSERT_EQ("Hello Hello World World", res);
-}
-
-TEST(format_test, replace_to_stringable_types) {
-  const auto res = util::format("{0},{1},{2},{3},{4},{5},{6},{7}",
-                                std::uint8_t{1}, std::uint16_t{2},
-                                std::uint32_t{3}, std::uint64_t{4},
-                                std::int8_t{5}, std::int16_t{6},
-                                std::int32_t{7}, std::int64_t{8});
-  ASSERT_EQ("1,2,3,4,5,6,7,8", res);
-}
-
 TEST(format_test, split_string_by_string_delimiter) {
   std::array<std::string, 9> expected{"1", "2", "3", "4", "5",
                                       "6", "7", "8", "9"};
@@ -59,10 +35,4 @@ TEST(format_test, join_string) {
                                        "6", "7", "8", "9"};
   const auto res = util::join(parts, '-');
   ASSERT_EQ(expected, res);
-}
-
-TEST(format_test, arguments_are_inserted_verbatim) {
-  EXPECT_EQ(util::format("open {0} failed", "/tmp/$&_$1"),
-            "open /tmp/$&_$1 failed");
-  EXPECT_EQ(util::format("{0} / {1}", "a{1}b", "X"), "a{1}b / X");
 }

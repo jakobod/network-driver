@@ -8,11 +8,9 @@
 
 #include "net/uri.hpp"
 
-#include "util/error_or.hpp"
-#include "util/exception.hpp"
-
 #include <memory>
 #include <ranges>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -56,4 +54,27 @@ TEST(uri_test, optional_scheme_and_nested_uri) {
   EXPECT_EQ(no_scheme.scheme(), "");
   EXPECT_EQ(no_scheme.authority().port(), 80);
   EXPECT_NO_THROW(net::uri{"tcp://1.2.3.4:80/?next=http://x"});
+}
+
+TEST(uri_test, invalid_authority_throws_with_reason) {
+  const std::pair<const char*, const char*> cases[] = {
+    {"tcp://1.2.3:80", "Parsing to v4_address failed: needs exactly 4 octets"},
+    {"tcp://1.2.x.4:80",
+     "Parsing to v4_address failed: failed to parse octet 'x'"},
+    {"tcp://1..3.4:80",
+     "Parsing to v4_address failed: failed to parse octet ''"},
+    {"tcp://1.2.3.999:80/a?b",
+     "Parsing to v4_address failed: failed to parse octet '999'"},
+    {"tcp://1.2.3.4",
+     "Parsing to v4_endpoint failed: needs address and port, separated by ':'"},
+    {"tcp://1.2.3.4:x", "Could not parse the port"},
+  };
+  for (const auto& [str, reason] : cases) {
+    try {
+      net::uri{str};
+      ADD_FAILURE() << str << " did not throw";
+    } catch (const std::runtime_error& err) {
+      EXPECT_STREQ(err.what(), reason) << str;
+    }
+  }
 }

@@ -23,10 +23,9 @@
 #include "net/socket/tcp_accept_socket.hpp"
 #include "net/socket/tcp_stream_socket.hpp"
 
-#include "util/error.hpp"
-#include "util/error_or.hpp"
-
 #include "net_test.hpp"
+
+#include <system_error>
 
 using namespace net;
 using namespace net::ip;
@@ -44,8 +43,8 @@ public:
   MOCK_METHOD(void, enable, (detail::manager_base&, operation), (override));
   MOCK_METHOD(void, disable, (detail::manager_base&, operation, bool),
               (override));
-  MOCK_METHOD(util::error, poll_once, (bool), (override));
-  MOCK_METHOD(void, handle_error, (util::error), (override));
+  MOCK_METHOD(std::error_code, poll_once, (bool), (override));
+  MOCK_METHOD(void, handle_error, (std::error_code), (override));
   MOCK_METHOD(void, shutdown, (), (override));
 };
 

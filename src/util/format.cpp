@@ -30,24 +30,6 @@ std::vector<std::string_view> split_impl(std::string_view str, auto delim,
 
 namespace util {
 
-std::string detail::format(std::string_view form,
-                           std::span<const std::string> args) {
-  std::string result;
-  while (!form.empty()) {
-    const auto end = form.find('}');
-    std::size_t index = 0;
-    if ((form.front() == '{') && (end != std::string_view::npos)
-        && parse(form.substr(1, end - 1), index) && (index < args.size())) {
-      result += args[index];
-      form.remove_prefix(end + 1);
-    } else {
-      result += form.front();
-      form.remove_prefix(1);
-    }
-  }
-  return result;
-}
-
 std::vector<std::string_view> split(std::string_view str,
                                     std::string_view delim) {
   return split_impl(str, delim, delim.size());

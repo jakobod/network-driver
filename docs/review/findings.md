@@ -26,7 +26,7 @@ Not changed, because the right behaviour is a design choice. Ordered by impact.
 | D8 | **io_uring does not cancel running operations.** A removed connection stays open until its pending read completes. Multishot accept is not re-armed if the kernel ends it. Calling `configure_next_read` outside of `consume` can reallocate a buffer the kernel is writing to. | Cancel on removal, re-arm accept when `IORING_CQE_F_MORE` is missing, apply buffer changes only between reads. |
 | D9 | **Dead code.** Completely commented out: `openssl/`, `packet/packet.hpp`, `transport_adaptor` and its test. Cannot compile: `net/tls.hpp`, the rest of `packet/`, `test/net/tls.cpp`. Empty: `socket_manager_factory.hpp`, `test/net_test.cpp`, `stream_transport.cpp`. The test certificate expired in 2023. | Delete all of it, git keeps the history. Only keep TLS if you plan to continue it soon. |
 | D10 | **Destroying a running multiplexer terminates the process**, because its thread is still joinable. | Call `shutdown()` and `join()` in the destructors of the backends (after D2). |
-| D11 | **Four styles of error handling:** `util::error`, `error_or`, exceptions, and sentinel values. | `std::expected` for factories and parsers, exceptions only for startup. `std::format` can replace `util::format`. |
+| D11 | **Three styles of error handling:** `std::error_code`/`std::expected`, exceptions, and sentinel values. | `std::expected` instead of sentinel values, exceptions only for startup. |
 | D12 | **Duplicated logic** in the three backends (`add`, result handling) and in the stream and datagram transports (`fetch_more_data`, `done_writing`). Several of the fixed bugs were copies that had diverged. | Move the shared parts into `multiplexer_base` and `transport_base`. Keep the event/io_uring split, the models really differ. |
 | D13 | **Config parser is silent.** A missing file gives an empty config, spaces inside of values are removed, and the first of two duplicate keys wins. | Throw on missing files and duplicates, only trim around key and value. |
 | D14 | **The logger is not thread-safe.** Indentation and log file are shared without a lock. | Mutex in `log()`, `thread_local` indentation. |
@@ -66,7 +66,7 @@ Smaller points:
 | `socket_guard` | Move assignment recursed endlessly | `move_assignment` |
 | `intrusive_ptr` | Self-assignment deleted the object | `self_assignment` |
 | `uri` | Copies referred to the original; a URI without scheme or with a nested URI was rejected | `copy_does_not_refer_to_source`, `optional_scheme_and_nested_uri` |
-| `util::format` | Arguments containing `$&` or `{1}` were altered | `arguments_are_inserted_verbatim` |
+| `util::format` | Arguments containing `$&` or `{1}` were altered | None anymore, `util::format` has been replaced by `std::format` |
 | `config` | Negative numbers became strings, a stray `}` crashed | `parse_negative_numbers`, `parse_unbalanced_scope` |
 | `binary_deserializer` | Allocated whatever size the input claimed | `rejects_impossible_container_size` |
 | `cli_parser` | `--portal` matched `--port`; attached values were also parsed as options | `longform_requires_exact_match`, `attached_value_is_not_parsed_as_options` |

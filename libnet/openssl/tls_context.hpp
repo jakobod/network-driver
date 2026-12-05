@@ -26,7 +26,8 @@
 //   ~tls_context();
 
 //   /// Initializes and validates the tls_context object
-//   util::error init(const std::string& cert_path, const std::string& key_path);
+//   [[nodiscard]] std::error_code init(const std::string& cert_path,
+//                                      const std::string& key_path);
 
 //   SSL_CTX* context() const noexcept {
 //     return ctx_;

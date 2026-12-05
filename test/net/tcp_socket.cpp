@@ -10,9 +10,7 @@
 #include "net/ip/v4_endpoint.hpp"
 #include "net/socket/tcp_accept_socket.hpp"
 #include "net/socket/tcp_stream_socket.hpp"
-
-#include "util/error.hpp"
-#include "util/error_or.hpp"
+#include "net/socket_guard.hpp"
 
 #include "net_test.hpp"
 
@@ -47,6 +45,36 @@ TEST(tcp_socket_test, rebind_after_restart) {
   close(client);
   close(acceptor);
   auto res = make_tcp_accept_socket(ep);
-  ASSERT_EQ(util::get_error(res), nullptr);
-  close(std::get<acceptor_pair>(res).first);
+  ASSERT_TRUE(res.has_value()) << res.error().message();
+  close(res->first);
+}
+
+TEST(tcp_socket_test, reports_errno_of_failed_bind) {
+  auto [acceptor, port]
+    = UNPACK_EXPRESSION(make_tcp_accept_socket({v4_address::localhost, 0}));
+  const socket_guard guard{acceptor};
+  auto res = make_tcp_accept_socket({v4_address::localhost, port});
+  ASSERT_FALSE(res.has_value());
+  EXPECT_EQ(res.error(), std::errc::address_in_use);
+  EXPECT_EQ(&res.error().category(), &std::system_category());
+}
+
+TEST(tcp_socket_test, reports_errno_of_failed_connect) {
+  std::uint16_t closed_port = 0;
+  {
+    auto [acceptor, port]
+      = UNPACK_EXPRESSION(make_tcp_accept_socket({v4_address::localhost, 0}));
+    close(acceptor);
+    closed_port = port;
+  }
+  auto res
+    = make_connected_tcp_stream_socket({v4_address::localhost, closed_port});
+  ASSERT_FALSE(res.has_value());
+  EXPECT_EQ(res.error(), std::errc::connection_refused);
+}
+
+TEST(tcp_socket_test, rejects_connecting_to_port_zero) {
+  auto res = make_connected_tcp_stream_socket({v4_address::localhost, 0});
+  ASSERT_FALSE(res.has_value());
+  EXPECT_EQ(res.error(), std::errc::invalid_argument);
 }

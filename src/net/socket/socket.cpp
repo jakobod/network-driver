@@ -12,10 +12,10 @@
 
 #include "net/ip/v4_endpoint.hpp"
 
-#include "util/error.hpp"
 #include "util/logger.hpp"
 
 #include <cerrno>
+#include <cstring>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -50,17 +50,18 @@ void shutdown(socket hdl, operation how) {
   ::shutdown(hdl.id, to_shutdown_flag(how));
 }
 
-util::error bind(socket hdl, ip::v4_endpoint ep) {
+std::error_code bind(socket hdl, ip::v4_endpoint ep) {
   LOG_DEBUG("binding ", NET_ARG2("socket", hdl.id), " to ",
             NET_ARG2("endpoint", to_string(ep)));
   const auto sin = ip::to_sockaddr_in(ep);
   if (::bind(hdl.id, reinterpret_cast<const sockaddr*>(&sin),
              sizeof(sockaddr_in))
       != 0) {
-    return {util::error_code::socket_operation_failed,
-            "Failed to bind socket: {0}", last_socket_error_as_string()};
+    const std::error_code err{errno, std::system_category()};
+    LOG_ERROR("Failed to bind socket: ", err.message());
+    return err;
   }
-  return util::none;
+  return {};
 }
 
 int last_socket_error() {
@@ -77,7 +78,7 @@ bool last_socket_error_is_temporary() {
 }
 
 std::string last_socket_error_as_string() {
-  return util::last_error_as_string();
+  return std::strerror(errno);
 }
 
 bool nonblocking(socket hdl, bool new_value) {
@@ -91,12 +92,13 @@ bool nonblocking(socket hdl, bool new_value) {
   return (fcntl(hdl.id, F_SETFL, flags) == 0);
 }
 
-util::error_or<uint16_t> port_of(socket x) {
+std::expected<uint16_t, std::error_code> port_of(socket x) {
   sockaddr_in sin = {};
   socklen_t len = sizeof(sockaddr_in);
   if (getsockname(x.id, reinterpret_cast<sockaddr*>(&sin), &len) == -1) {
-    return util::error(util::error_code::socket_operation_failed,
-                       last_socket_error_as_string());
+    const std::error_code err{errno, std::system_category()};
+    LOG_ERROR("Failed to get port of socket: ", err.message());
+    return std::unexpected{err};
   }
   return ntohs(sin.sin_port);
 }

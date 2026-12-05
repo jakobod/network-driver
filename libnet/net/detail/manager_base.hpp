@@ -18,6 +18,7 @@
 #include "util/ref_counted.hpp"
 
 #include <chrono>
+#include <system_error>
 
 namespace net::detail {
 
@@ -34,7 +35,7 @@ public:
   /// @brief Initializes the manager_base
   /// @param cfg
   /// @return
-  virtual util::error init(const util::config& cfg);
+  [[nodiscard]] virtual std::error_code init(const util::config& cfg);
 
   /// @brief Destructs a socket manager_base object
   virtual ~manager_base();
@@ -126,7 +127,7 @@ public:
 
   // -- Error handling ---------------------------------------------------------
 
-  virtual void handle_error(util::error err) const;
+  virtual void handle_error(std::error_code err) const;
 
 private:
   /// The managed socket handle

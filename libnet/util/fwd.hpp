@@ -12,7 +12,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <variant>
 
 namespace util {
 
@@ -30,16 +29,8 @@ class cli_parser;
 /// @brief Forward declaration of configuration storage class.
 class config;
 
-/// @brief Forward declaration of error class.
-class error;
-
 /// @brief Forward declaration of serialized size calculator class.
 class serialized_size;
-
-// -- enums ----------------------------------------------------------
-
-/// @brief Forward declaration of error code enumeration.
-enum class error_code : std::uint8_t;
 
 // -- type aliases ---------------------------------------------------
 
@@ -55,11 +46,6 @@ using const_byte_span = std::span<const std::byte>;
 /// @tparam Size The size of the array in bytes.
 template <size_t Size>
 using byte_array = std::array<std::byte, Size>;
-
-/// @brief Variant type for error handling (value or error).
-/// @tparam T The type of the successful value.
-template <class T>
-using error_or = std::variant<T, error>;
 
 /// @brief RAII scope guard for callable cleanup actions.
 /// @tparam Func The type of the cleanup callable.

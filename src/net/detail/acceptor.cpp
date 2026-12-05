@@ -11,12 +11,13 @@
 #include "net/detail/multiplexer_base.hpp"
 #include "net/socket/tcp_stream_socket.hpp"
 
-#include "util/error_code.hpp"
 #include "util/logger.hpp"
 
 #if defined(LIB_NET_URING)
 #  include "net/detail/uring_manager.hpp"
 #  include "net/detail/uring_multiplexer.hpp"
+
+#  include <cerrno>
 #endif
 
 namespace net::detail {
@@ -50,9 +51,9 @@ manager_result acceptor<event_handler>::handle_read_event() {
     if (net::last_socket_error_is_temporary()) {
       return manager_result::ok;
     } else {
-      handle_error(util::error{util::error_code::socket_operation_failed,
-                               "accept returned an invalid socket: "
-                                 + net::last_socket_error_as_string()});
+      const std::error_code err{errno, std::system_category()};
+      LOG_ERROR("accept returned an invalid socket: ", err.message());
+      handle_error(err);
       return manager_result::error;
     }
   }
@@ -88,8 +89,9 @@ manager_result acceptor<uring_manager>::handle_completion(operation op, int res,
             NET_ARG2("new_handle", res));
 
   if (res < 0) {
-    handle_error(util::error{util::error_code::socket_operation_failed,
-                             "accept returned an invalid socket"});
+    const std::error_code err{-res, std::system_category()};
+    LOG_ERROR("accept returned an invalid socket: ", err.message());
+    handle_error(err);
     return manager_result::error;
   }
   const auto handle_res = base::handle_accepted(tcp_stream_socket{res});

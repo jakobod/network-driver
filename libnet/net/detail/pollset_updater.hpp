@@ -27,7 +27,6 @@
 #include "util/binary_deserializer.hpp"
 #include "util/byte_buffer.hpp"
 #include "util/byte_span.hpp"
-#include "util/error.hpp"
 #include "util/logger.hpp"
 
 #include <cstdint>

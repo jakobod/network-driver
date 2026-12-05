@@ -13,8 +13,6 @@
 #include "net/detail/stream_transport.hpp"
 
 #include "util/config.hpp"
-#include "util/error.hpp"
-#include "util/error_or.hpp"
 #include "util/intrusive_ptr.hpp"
 #include "util/logger.hpp"
 
@@ -23,9 +21,9 @@
 namespace {
 
 struct mirror_application {
-  util::error init(auto& parent, const util::config&) {
+  std::error_code init(auto& parent, const util::config&) {
     parent.configure_next_read(net::receive_policy::up_to(1024));
-    return util::none;
+    return {};
   }
 
   net::manager_result produce(auto&) { return net::manager_result::ok; }
@@ -62,11 +60,11 @@ int main(int, const char**) {
       net::socket_cast<net::stream_socket>(handle), mpx);
   };
   auto res = net::make_multiplexer(std::move(factory), cfg);
-  if ([[maybe_unused]] auto err = util::get_error(res)) {
-    LOG_ERROR("Failed to create multiplexer: ", *err);
+  if (!res) {
+    LOG_ERROR("Failed to create multiplexer: ", res.error().message());
     return EXIT_FAILURE;
   }
-  auto mpx = std::get<net::multiplexer_ptr>(res);
+  auto mpx = *res;
   mpx->start();
 
   // std::string dummy;

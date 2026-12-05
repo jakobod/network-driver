@@ -13,7 +13,6 @@
 // #include "util/byte_array.hpp"
 // #include "util/byte_buffer.hpp"
 // #include "util/byte_span.hpp"
-// #include "util/error.hpp"
 
 // #include <openssl/ssl.h>
 
@@ -46,7 +45,7 @@
 //   ~tls_session();
 
 //   /// Initializes a TLS session object
-//   util::error init();
+//   [[nodiscard]] std::error_code init();
 
 //   // -- member access ----------------------------------------------------------
 
@@ -64,21 +63,21 @@
 
 //   /// Takes encrypted bytes from `bytes` and passes them to SSL. Possibly
 //   /// decrypted data is passed to the on_data callback.
-//   util::error consume(util::const_byte_span bytes);
+//   [[nodiscard]] std::error_code consume(util::const_byte_span bytes);
 
 //   /// Takes plain bytes from `bytes` and passes them to SSL to be encrypted.
 //   /// Resulting encrypted bytes are copied to `encrypted_data_`.
-//   util::error encrypt(util::const_byte_span bytes);
+//   [[nodiscard]] std::error_code encrypt(util::const_byte_span bytes);
 
 //   util::byte_buffer& write_buffer() {
 //     return write_buf_;
 //   }
 
 // private:
-//   util::error read_from_ssl();
+//   [[nodiscard]] std::error_code read_from_ssl();
 
 //   /// Handles the ssl-handshake.
-//   util::error handle_handshake();
+//   [[nodiscard]] std::error_code handle_handshake();
 
 //   /// Queues plain bytes from `bytes` to be encrypted.
 //   void queue_encrypted_bytes(util::const_byte_span bytes);

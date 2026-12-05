@@ -12,10 +12,9 @@
 #include "net/ip/v4_endpoint.hpp"
 #include "net/socket_guard.hpp"
 
-#include "util/error.hpp"
-#include "util/error_or.hpp"
 #include "util/logger.hpp"
 
+#include <cerrno>
 #include <netinet/in.h>
 #include <utility>
 
@@ -25,25 +24,26 @@ namespace net {
 
 constexpr const int no_sigpipe_io_flag = MSG_NOSIGNAL;
 
-util::error_or<udp_datagram_socket_result>
+std::expected<udp_datagram_socket_result, std::error_code>
 make_udp_datagram_socket(std::uint16_t port) {
   const udp_datagram_socket sock{::socket(AF_INET, SOCK_DGRAM, 0)};
   if (sock == invalid_socket) {
-    return util::error(util::error_code::socket_operation_failed,
-                       "Failed to create socket");
+    const std::error_code err{errno, std::system_category()};
+    LOG_ERROR("Failed to create socket: ", err.message());
+    return std::unexpected{err};
   }
   LOG_DEBUG("Created new socket with ", NET_ARG2("id", sock.id));
   auto guard = make_socket_guard(sock);
   if (auto err = bind(sock, v4_endpoint{v4_address::any, port})) {
-    return err;
+    return std::unexpected{err};
   }
   auto res = net::port_of(*guard);
-  if (auto err = util::get_error(res)) {
-    return *err;
+  if (!res) {
+    return std::unexpected{res.error()};
   }
   LOG_DEBUG("Bound ", NET_ARG2("socket", sock.id), " to ",
-            NET_ARG2("port", std::get<uint16_t>(res)));
-  return std::make_pair(guard.release(), std::get<uint16_t>(res));
+            NET_ARG2("port", *res));
+  return std::make_pair(guard.release(), *res);
 }
 
 ptrdiff_t write(udp_datagram_socket hdl, util::const_byte_span buf,

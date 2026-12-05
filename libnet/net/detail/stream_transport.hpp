@@ -23,14 +23,13 @@
 #include "net/socket/stream_socket.hpp"
 
 #include "util/config.hpp"
-#include "util/error.hpp"
-#include "util/format.hpp"
 #include "util/logger.hpp"
 
 #include <algorithm>
 #include <climits>
 #include <span>
 #include <sys/uio.h>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -61,7 +60,7 @@ public:
   /// Sets the socket to non-blocking mode and initializes the next layer.
   /// @param cfg The configuration object.
   /// @return An error if initialization fails, success otherwise.
-  util::error init(const util::config& cfg) override {
+  [[nodiscard]] std::error_code init(const util::config& cfg) override {
     LOG_DEBUG("init stream_transport with ",
               NET_ARG2("socket", manager_base::handle().id));
     if (auto err = ManagerBase::init(cfg)) {

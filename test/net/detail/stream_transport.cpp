@@ -19,8 +19,6 @@
 
 #include "util/byte_span.hpp"
 #include "util/config.hpp"
-#include "util/error.hpp"
-#include "util/error_or.hpp"
 
 #include "multiplexer_mock.hpp"
 #include "net_test.hpp"
@@ -29,6 +27,7 @@
 #include <cstring>
 #include <numeric>
 #include <ranges>
+#include <system_error>
 #include <thread>
 
 #include <sys/socket.h>
@@ -50,9 +49,9 @@ struct dummy_application {
     // nop
   }
 
-  util::error init(auto& parent, const util::config&) {
+  std::error_code init(auto& parent, const util::config&) {
     parent.configure_next_read(receive_policy::exactly(1024));
-    return util::none;
+    return {};
   }
 
   manager_result produce(auto& parent) {
@@ -99,7 +98,7 @@ struct event_stream_transport_test : public testing::Test, public test_data {
 
   void SetUp() override {
     ASSERT_TRUE(nonblocking(sockets.second, true));
-    ASSERT_EQ(mgr.init(cfg), util::none);
+    ASSERT_EQ(mgr.init(cfg), std::error_code{});
   }
 
   util::byte_array<32768> data_buffer;
@@ -238,8 +237,8 @@ struct uring_stream_transport_test : public testing::Test, public test_data {
                       detail::uring_multiplexer*) -> detail::uring_manager_ptr {
       return nullptr;
     };
-    ASSERT_EQ(mpx.init(std::move(factory), cfg), util::none);
-    ASSERT_EQ(mgr->init(cfg), util::none);
+    ASSERT_EQ(mpx.init(std::move(factory), cfg), std::error_code{});
+    ASSERT_EQ(mgr->init(cfg), std::error_code{});
   }
 
   util::byte_array<32768> data_buffer;

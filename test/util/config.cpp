@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <format>
 #include <fstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -66,8 +67,9 @@ TEST(config, add_config_entry) {
   const util::config cfg = create_sample_config();
   const auto& dict = cfg.get_entries();
   ASSERT_EQ(dict.size(), sample_entries.size());
-  for (const auto& p : sample_entries)
+  for (const auto& p : sample_entries) {
     EXPECT_EQ(dict.at(p.first), p.second);
+  }
 }
 
 TEST(config, get) {
@@ -156,4 +158,23 @@ TEST(config, parse_unbalanced_scope) {
   const temp_file file{"/tmp/config_unbalanced.cfg", "}\n"};
   util::config cfg;
   EXPECT_ANY_THROW(cfg.parse(file.path_));
+}
+
+TEST(config, parse_errors_throw_with_reason) {
+  const std::pair<const char*, const char*> cases[] = {
+    {"}\n", "Unexpected '}' in config"},
+    {"a=\n", "Error while parsing config line=\"a=\""},
+    {"a=99999999999999999999999\n",
+     "Error while parsing config line=\"a=99999999999999999999999\""},
+  };
+  for (const auto& [content, reason] : cases) {
+    const temp_file file{"/tmp/config_reason.cfg", content};
+    util::config cfg;
+    try {
+      cfg.parse(file.path_);
+      ADD_FAILURE() << content << " did not throw";
+    } catch (const std::runtime_error& err) {
+      EXPECT_STREQ(err.what(), reason) << content;
+    }
+  }
 }

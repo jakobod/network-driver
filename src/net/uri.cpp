@@ -8,13 +8,14 @@
 
 #include "net/uri.hpp"
 
-#include "util/error.hpp"
-#include "util/error_or.hpp"
-#include "util/exception.hpp"
+#include "net/error.hpp"
+
 #include "util/format.hpp"
 
+#include <format>
 #include <ranges>
 #include <sstream>
+#include <stdexcept>
 
 namespace {
 
@@ -24,6 +25,19 @@ std::string_view extract_parts(std::vector<std::string_view>& dst,
   const auto remainder = std::move(dst.front());
   dst.erase(dst.begin());
   return remainder;
+}
+
+/// Adds the octet that failed to parse, which the error code can't express
+std::string describe(std::error_code err, std::string_view auth) {
+  auto text = err.message();
+  if (err == net::error::invalid_octet) {
+    for (const auto octet : util::split(util::split(auth, ':').front(), '.')) {
+      if (std::uint8_t value = 0; !util::parse(octet, value)) {
+        return std::format("{} '{}'", text, octet);
+      }
+    }
+  }
+  return text;
 }
 
 } // namespace
@@ -61,10 +75,10 @@ void uri::parse() {
 
   // Parse the authority
   auto maybe_auth = net::ip::parse_v4_endpoint(auth);
-  if (auto err = util::get_error(maybe_auth)) {
-    throw util::exception{std::move(*err)};
+  if (!maybe_auth) {
+    throw std::runtime_error{describe(maybe_auth.error(), auth)};
   }
-  auth_ = std::move(std::get<ip::v4_endpoint>(maybe_auth));
+  auth_ = *maybe_auth;
 }
 
 std::string_view to_string(const uri& uri) noexcept {

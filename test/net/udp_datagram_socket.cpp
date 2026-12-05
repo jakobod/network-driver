@@ -13,8 +13,6 @@
 #include "net/ip/v4_endpoint.hpp"
 
 #include "util/byte_array.hpp"
-#include "util/error.hpp"
-#include "util/error_or.hpp"
 
 #include "net_test.hpp"
 

@@ -9,7 +9,6 @@
 #include "net/socket/datagram_socket.hpp"
 
 #include "util/byte_array.hpp"
-#include "util/error_or.hpp"
 
 #include "net_test.hpp"
 

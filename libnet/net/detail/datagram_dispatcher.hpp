@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <functional>
 #include <ranges>
+#include <system_error>
 #include <unordered_map>
 
 namespace net::detail {
@@ -77,9 +78,9 @@ public:
     // nop
   }
 
-  util::error init(auto&, const util::config& cfg) {
+  [[nodiscard]] std::error_code init(auto&, const util::config& cfg) {
     cfg_ = std::addressof(cfg);
-    return util::none;
+    return {};
   }
 
   manager_result produce(auto& parent) {
@@ -134,7 +135,8 @@ private:
     }
     auto& layer = layers_.try_emplace(ep, ep, factory_()).first->second;
     if ([[maybe_unused]] auto err = layer.init(wrapper, *cfg_)) {
-      LOG_ERROR("Failed to initialize new endpoint ", NET_ARG(err));
+      LOG_ERROR("Failed to initialize new endpoint ",
+                NET_ARG2("err", err.message()));
       return nullptr;
     }
     return &layer;

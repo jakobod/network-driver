@@ -20,7 +20,6 @@
 #include "net/socket/udp_datagram_socket.hpp"
 
 #include "util/byte_span.hpp"
-#include "util/error_or.hpp"
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>

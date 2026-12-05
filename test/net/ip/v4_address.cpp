@@ -8,8 +8,7 @@
 
 #include "net/ip/v4_address.hpp"
 
-#include "util/error.hpp"
-#include "util/error_or.hpp"
+#include "net/error.hpp"
 
 #include "net_test.hpp"
 
@@ -59,32 +58,43 @@ TEST(v4_address_test, toString) {
 TEST(v4_address_test, parse) {
   {
     auto maybe_addr = parse_v4_address("0.0.0.0");
-    ASSERT_EQ(nullptr, util::get_error(maybe_addr));
-    ASSERT_EQ(any_address, std::get<v4_address>(maybe_addr));
+    ASSERT_TRUE(maybe_addr.has_value());
+    ASSERT_EQ(any_address, *maybe_addr);
   }
   {
     auto maybe_addr = parse_v4_address("127.0.0.1");
-    ASSERT_EQ(nullptr, util::get_error(maybe_addr));
-    ASSERT_EQ(localhost_address, std::get<v4_address>(maybe_addr));
+    ASSERT_TRUE(maybe_addr.has_value());
+    ASSERT_EQ(localhost_address, *maybe_addr);
   }
   {
     auto maybe_addr = parse_v4_address("255.255.255.255");
-    ASSERT_EQ(nullptr, util::get_error(maybe_addr));
-    ASSERT_EQ(broadcast_address, std::get<v4_address>(maybe_addr));
+    ASSERT_TRUE(maybe_addr.has_value());
+    ASSERT_EQ(broadcast_address, *maybe_addr);
   }
 }
 
 TEST(v4_address_test, parsing_fails) {
   {
     auto maybe_addr = parse_v4_address("0.0.0");
-    ASSERT_NE(nullptr, util::get_error(maybe_addr));
+    ASSERT_FALSE(maybe_addr.has_value());
+    EXPECT_EQ(maybe_addr.error(), error::invalid_octet_count);
   }
   {
     auto maybe_addr = parse_v4_address("0:0:0:674");
-    ASSERT_NE(nullptr, util::get_error(maybe_addr));
+    ASSERT_FALSE(maybe_addr.has_value());
+    EXPECT_EQ(maybe_addr.error(), error::invalid_octet_count);
   }
   {
     auto maybe_addr = parse_v4_address("0:agge:0:0");
-    ASSERT_NE(nullptr, util::get_error(maybe_addr));
+    ASSERT_FALSE(maybe_addr.has_value());
+    EXPECT_EQ(maybe_addr.error(), error::invalid_octet_count);
+  }
+}
+
+TEST(v4_address_test, parsing_fails_on_invalid_octet) {
+  for (const auto* str : {"1.2.x.4", "1..3.4", "1.2.3.256"}) {
+    auto maybe_addr = parse_v4_address(str);
+    ASSERT_FALSE(maybe_addr.has_value()) << str;
+    EXPECT_EQ(maybe_addr.error(), error::invalid_octet) << str;
   }
 }

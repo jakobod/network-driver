@@ -23,13 +23,11 @@
 #  include "util/binary_serializer.hpp"
 #  include "util/byte_span.hpp"
 #  include "util/config.hpp"
-#  include "util/error.hpp"
-#  include "util/error_or.hpp"
-#  include "util/format.hpp"
 #  include "util/intrusive_ptr.hpp"
 #  include "util/logger.hpp"
 
 #  include <algorithm>
+#  include <cerrno>
 #  include <iostream>
 #  include <unistd.h>
 #  include <utility>
@@ -41,19 +39,19 @@ kqueue_multiplexer::~kqueue_multiplexer() {
   ::close(mpx_fd_);
 }
 
-util::error kqueue_multiplexer::init(manager_factory factory,
-                                     const util::config& cfg) {
+std::error_code kqueue_multiplexer::init(manager_factory factory,
+                                         const util::config& cfg) {
   LOG_TRACE();
   if (initialized_) {
-    return util::error{util::error_code::runtime_error,
-                       "multiplexer_base was already initialized"};
+    return error::already_initialized;
   }
   LOG_DEBUG("initializing kqueue kqueue_multiplexer");
   set_thread_id(std::this_thread::get_id());
   mpx_fd_ = ::kqueue();
   if (mpx_fd_ < 0) {
-    return {util::error_code::runtime_error,
-            "[kqueue_multiplexer]: Creating epoll fd failed"};
+    const std::error_code err{errno, std::system_category()};
+    LOG_ERROR("Creating kqueue fd failed: ", err.message());
+    return err;
   }
   LOG_DEBUG("Created ", NET_ARG(mpx_fd_));
 
@@ -71,7 +69,7 @@ util::error kqueue_multiplexer::init(manager_factory factory,
   }
 
   set_thread_id();
-  return util::none;
+  return {};
 }
 
 void kqueue_multiplexer::add(manager_base_ptr mgr, operation initial) {
@@ -156,7 +154,7 @@ void kqueue_multiplexer::mod(int fd, int op, operation events) {
   }
 }
 
-util::error kqueue_multiplexer::poll_once(bool blocking) {
+std::error_code kqueue_multiplexer::poll_once(bool blocking) {
   using namespace std::chrono;
   LOG_TRACE();
   // Calculate the timeout value for the kqueue call
@@ -188,14 +186,17 @@ util::error kqueue_multiplexer::poll_once(bool blocking) {
   update_cache_.clear();
   // Check for errors
   if (num_events < 0) {
-    return (errno == EINTR) ? util::none
-                            : util::error{util::error_code::runtime_error,
-                                          util::last_error_as_string()};
+    if (errno == EINTR) {
+      return {};
+    }
+    const std::error_code err{errno, std::system_category()};
+    LOG_ERROR("kevent failed: ", err.message());
+    return err;
   }
   // Handle all timeouts and io-events that have been registered
   handle_timeouts();
   handle_events(event_span(pollset_.data(), static_cast<size_t>(num_events)));
-  return util::none;
+  return {};
 }
 
 void kqueue_multiplexer::handle_events(event_span events) {

@@ -15,6 +15,8 @@
 
 #include "net_test.hpp"
 
+#include <system_error>
+
 using namespace net;
 using namespace net::ip;
 using namespace net::detail;
@@ -35,11 +37,11 @@ struct test_state {
 struct application_mock {
   application_mock(test_state& state) : state_{state} {}
 
-  util::error init(auto& parent, const util::config&) {
+  std::error_code init(auto& parent, const util::config&) {
     ++state_.init_calls;
     parent.set_timeout_in(10ms);
     parent.set_timeout_at(std::chrono::steady_clock::now() + 10ms);
-    return util::none;
+    return {};
   }
 
   manager_result produce(auto& parent) {

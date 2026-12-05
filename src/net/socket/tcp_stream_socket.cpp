@@ -11,32 +11,37 @@
 #include "net/ip/v4_endpoint.hpp"
 #include "net/socket_guard.hpp"
 
-#include "util/error.hpp"
 #include "util/logger.hpp"
 
+#include <cerrno>
 #include <netinet/tcp.h>
 
 namespace net {
 
-util::error_or<tcp_stream_socket>
+std::expected<tcp_stream_socket, std::error_code>
 make_connected_tcp_stream_socket(const ip::v4_endpoint& ep) {
-  if (ep.port() == 0)
-    return util::error(util::error_code::invalid_argument,
-                       "port may not be zero");
+  if (ep.port() == 0) {
+    LOG_ERROR("port may not be zero");
+    return std::unexpected{std::make_error_code(std::errc::invalid_argument)};
+  }
   const tcp_stream_socket sock{::socket(AF_INET, SOCK_STREAM, 0)};
+  if (sock == invalid_socket) {
+    const std::error_code err{errno, std::system_category()};
+    LOG_ERROR("Failed to create socket: ", err.message());
+    return std::unexpected{err};
+  }
   LOG_DEBUG("Created new socket with ", NET_ARG2("id", sock.id));
   auto guard = make_socket_guard(sock);
-  if (sock == invalid_socket)
-    return util::error(util::error_code::socket_operation_failed,
-                       last_socket_error_as_string());
   auto servaddr = to_sockaddr_in(ep);
   LOG_DEBUG("Connecting with ", NET_ARG2("socket", sock.id), " to ",
             NET_ARG2("endpoint", to_string(ep)));
   if (::connect(sock.id, reinterpret_cast<sockaddr*>(&servaddr),
                 sizeof(sockaddr_in))
-      != 0)
-    return util::error(util::error_code::socket_operation_failed,
-                       last_socket_error_as_string());
+      != 0) {
+    const std::error_code err{errno, std::system_category()};
+    LOG_ERROR("Failed to connect: ", err.message());
+    return std::unexpected{err};
+  }
   return guard.release();
 }
 

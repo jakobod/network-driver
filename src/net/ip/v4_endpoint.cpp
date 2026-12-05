@@ -8,9 +8,11 @@
 
 #include "net/ip/v4_endpoint.hpp"
 
-#include "util/error.hpp"
-#include "util/error_or.hpp"
+#include "net/error.hpp"
+
 #include "util/format.hpp"
+
+#include <format>
 
 namespace net::ip {
 
@@ -28,27 +30,25 @@ bool operator!=(const v4_endpoint& lhs, const v4_endpoint& rhs) {
 }
 
 std::string to_string(const v4_endpoint& ep) {
-  return util::format("{0}:{1}", to_string(ep.address()), ep.port());
+  return std::format("{}:{}", to_string(ep.address()), ep.port());
 }
 
-util::error_or<v4_endpoint> parse_v4_endpoint(std::string_view str) {
+std::expected<v4_endpoint, std::error_code>
+parse_v4_endpoint(std::string_view str) {
   const auto parts = util::split(str, ':');
   if (parts.size() != 2) {
-    return util::error{util::error_code::parser_error,
-                       "Parsing to v4_endpoint failed: needs address and port, "
-                       "separated by ':'"};
+    return std::unexpected{error::invalid_endpoint};
   }
   auto maybe_addr = parse_v4_address(parts.front());
-  if (auto err = util::get_error(maybe_addr)) {
-    return *err;
+  if (!maybe_addr) {
+    return std::unexpected{maybe_addr.error()};
   }
 
   uint16_t port = 0;
   if (!util::parse(parts.back(), port)) {
-    return util::error{util::error_code::parser_error,
-                       "Could not parse the port"};
+    return std::unexpected{error::invalid_port};
   }
-  return v4_endpoint{std::get<v4_address>(maybe_addr), port};
+  return v4_endpoint{*maybe_addr, port};
 }
 
 sockaddr_in to_sockaddr_in(const v4_endpoint& ep) {

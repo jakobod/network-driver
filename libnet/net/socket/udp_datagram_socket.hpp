@@ -12,6 +12,9 @@
 
 #include "net/socket/datagram_socket.hpp"
 
+#include <expected>
+#include <system_error>
+
 namespace net {
 
 /// @brief UDP datagram socket for connectionless communication.
@@ -39,7 +42,7 @@ using udp_read_result = std::pair<ip::v4_endpoint, std::ptrdiff_t>;
 /// @param port The port number to bind to (0 for automatic assignment).
 /// @return Either a udp_datagram_socket_result (socket and bound port) or an
 /// error.
-util::error_or<udp_datagram_socket_result>
+[[nodiscard]] std::expected<udp_datagram_socket_result, std::error_code>
 make_udp_datagram_socket(std::uint16_t port);
 
 /// @brief Sends a UDP datagram to a remote endpoint.

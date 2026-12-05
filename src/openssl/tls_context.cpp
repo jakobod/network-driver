@@ -8,8 +8,9 @@
 
 // #include "openssl/tls_context.hpp"
 
-// #include "util/error.hpp"
-// #include "util/error_code.hpp"
+// #include "net/error.hpp"
+
+// #include "util/logger.hpp"
 
 // #include <openssl/err.h>
 
@@ -34,34 +35,39 @@
 //   ERR_free_strings();
 // }
 
-// util::error tls_context::init(const std::string& cert_path,
-//                               const std::string& key_path) {
+// std::error_code tls_context::init(const std::string& cert_path,
+//                                   const std::string& key_path) {
 //   // create the SSL context
 //   ctx_ = SSL_CTX_new(SSLv23_method());
-//   if (!ctx_)
-//     return {util::error_code::openssl_error, "Failed to create SSL context"};
+//   if (!ctx_) {
+//     LOG_ERROR("Failed to create SSL context");
+//     return net::error::openssl_error;
+//   }
 
 //   // Load certificate file
 //   if (SSL_CTX_use_certificate_file(ctx_, cert_path.c_str(), SSL_FILETYPE_PEM)
-//       != 1)
-//     return {util::error_code::openssl_error,
-//             "SSL_CTX_use_certificate_file failed"};
+//       != 1) {
+//     LOG_ERROR("SSL_CTX_use_certificate_file failed");
+//     return net::error::openssl_error;
+//   }
 
 //   // Load key file
 //   if (SSL_CTX_use_PrivateKey_file(ctx_, key_path.c_str(), SSL_FILETYPE_PEM)
-//       != 1)
-//     return {util::error_code::openssl_error,
-//             "SSL_CTX_use_PrivateKey_file failed"};
+//       != 1) {
+//     LOG_ERROR("SSL_CTX_use_PrivateKey_file failed");
+//     return net::error::openssl_error;
+//   }
 
 //   // Check certificate and key files
-//   if (SSL_CTX_check_private_key(ctx_) != 1)
-//     return {util::error_code::openssl_error,
-//             "SSL_CTX_check_private_key failed"};
+//   if (SSL_CTX_check_private_key(ctx_) != 1) {
+//     LOG_ERROR("SSL_CTX_check_private_key failed");
+//     return net::error::openssl_error;
+//   }
 
 //   // Only allow TLSv1.2 and disable compression
 //   SSL_CTX_set_min_proto_version(ctx_, TLS1_3_VERSION);
 
-//   return util::none;
+//   return {};
 // }
 
 // } // namespace openssl

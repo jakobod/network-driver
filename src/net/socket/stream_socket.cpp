@@ -11,12 +11,12 @@
 #include "net/socket/socket.hpp"
 #include "net/socket/socket_id.hpp"
 
-#include "util/error.hpp"
 #include "util/logger.hpp"
 
 #include "util/fwd.hpp"
 
 #include <array>
+#include <cerrno>
 #include <cstddef>
 #include <utility>
 
@@ -31,11 +31,12 @@ constexpr int no_sigpipe_io_flag = MSG_NOSIGNAL;
 
 namespace net {
 
-util::error_or<stream_socket_pair> make_stream_socket_pair() {
+std::expected<stream_socket_pair, std::error_code> make_stream_socket_pair() {
   std::array<socket_id, 2> sockets;
   if (socketpair(AF_UNIX, SOCK_STREAM, 0, sockets.data()) < 0) {
-    return util::error(util::error_code::socket_operation_failed,
-                       last_socket_error_as_string());
+    const std::error_code err{errno, std::system_category()};
+    LOG_ERROR("Failed to create socket pair: ", err.message());
+    return std::unexpected{err};
   }
   LOG_DEBUG("Created stream_socket_pair with fds=[", sockets[0], ",",
             sockets[1], "]");

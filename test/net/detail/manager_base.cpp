@@ -13,8 +13,6 @@
 
 #include "util/byte_buffer.hpp"
 #include "util/config.hpp"
-#include "util/error.hpp"
-#include "util/error_or.hpp"
 
 #include "multiplexer_mock.hpp"
 #include "net_test.hpp"

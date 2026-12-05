@@ -8,8 +8,9 @@
 
 // #include "openssl/tls_session.hpp"
 
-// #include "util/error.hpp"
-// #include "util/format.hpp"
+// #include "net/error.hpp"
+
+// #include "util/logger.hpp"
 
 // #include <openssl/err.h>
 
@@ -61,36 +62,44 @@
 //   // SSL_free(ssl_); // Leads to double frees for some reason
 // }
 
-// util::error tls_session::init() {
+// std::error_code tls_session::init() {
 //   // Check the relevant ssl members
-//   if (!ssl_)
-//     return {util::error_code::openssl_error, "SSL object was not created"};
-//   if (!rbio_)
-//     return {util::error_code::openssl_error, "rBIO object was not created"};
-//   if (!wbio_)
-//     return {util::error_code::openssl_error, "wBIO object was not created"};
+//   if (!ssl_) {
+//     LOG_ERROR("SSL object was not created");
+//     return net::error::openssl_error;
+//   }
+//   if (!rbio_) {
+//     LOG_ERROR("rBIO object was not created");
+//     return net::error::openssl_error;
+//   }
+//   if (!wbio_) {
+//     LOG_ERROR("wBIO object was not created");
+//     return net::error::openssl_error;
+//   }
 //   // As client, initiate handshake
 //   if (type_ == session_type::client) {
 //     if (auto err = handle_handshake()) {
 //       return err;
 //     }
 //   }
-//   return util::none;
+//   return {};
 // }
 
-// util::error tls_session::consume(util::const_byte_span bytes) {
+// std::error_code tls_session::consume(util::const_byte_span bytes) {
 //   while (!bytes.empty()) {
 //     auto write_res = BIO_write(rbio_, bytes.data(),
 //                                static_cast<int>(bytes.size()));
-//     if (write_res <= 0)
-//       return {util::error_code::openssl_error, "BIO_read failed"};
+//     if (write_res <= 0) {
+//       LOG_ERROR("BIO_read failed");
+//       return net::error::openssl_error;
+//     }
 //     bytes = bytes.subspan(write_res);
 
 //     if (!is_initialized()) {
 //       if (auto err = handle_handshake())
 //         return err;
 //       if (!is_initialized())
-//         return util::none;
+//         return {};
 //     }
 
 //     int read_res = 0;
@@ -107,24 +116,25 @@
 //       case want_io:
 //         if (auto err = read_from_ssl())
 //           return err;
-//         return util::none;
+//         return {};
 
 //       case fail:
-//         return {util::error_code::openssl_error, "SSL_read failed"};
+//         LOG_ERROR("SSL_read failed");
+//         return net::error::openssl_error;
 
 //       default:
-//         return util::none;
+//         return {};
 //     }
 //   }
-//   return util::none;
+//   return {};
 // }
 
-// util::error tls_session::encrypt(util::const_byte_span bytes) {
+// std::error_code tls_session::encrypt(util::const_byte_span bytes) {
 //   queue_plain_bytes(bytes);
 
 //   // Wait for initialization to be done
 //   if (!SSL_is_init_finished(ssl_))
-//     return util::none;
+//     return {};
 
 //   // Pass all queued plain bytes to SSL for encryption
 //   while (!encrypt_buf_.empty()) {
@@ -135,14 +145,15 @@
 //       encrypt_buf_.erase(encrypt_buf_.begin(),
 //                          encrypt_buf_.begin() + write_res);
 //     } else if (write_res < 0) {
-//       return {util::error_code::openssl_error, "SSL_write failed"};
+//       LOG_ERROR("SSL_write failed");
+//       return net::error::openssl_error;
 //     }
 //   }
 
 //   return read_from_ssl();
 // }
 
-// util::error tls_session::read_from_ssl() {
+// std::error_code tls_session::read_from_ssl() {
 //   // Retrieve all encrypted bytes from SSL.
 //   while (true) {
 //     auto read_res = BIO_read(wbio_,
@@ -152,25 +163,28 @@
 //       queue_encrypted_bytes(
 //         {ssl_read_buf_.data(), static_cast<std::size_t>(read_res)});
 //     else if (BIO_should_retry(wbio_))
-//       return util::none;
-//     else
-//       return {util::error_code::openssl_error, "BIO_read failed"};
+//       return {};
+//     else {
+//       LOG_ERROR("BIO_read failed");
+//       return net::error::openssl_error;
+//     }
 //   }
 // }
 
-// util::error tls_session::handle_handshake() {
+// std::error_code tls_session::handle_handshake() {
 //   auto handshake_res = SSL_do_handshake(ssl_);
 //   switch (get_status(ssl_, handshake_res)) {
 //     case want_io:
 //       if (auto err = read_from_ssl())
 //         return err;
-//       return util::none;
+//       return {};
 
 //     case fail:
-//       return {util::error_code::openssl_error, "SSL_do_handshake failed"};
+//       LOG_ERROR("SSL_do_handshake failed");
+//       return net::error::openssl_error;
 
 //     default:
-//       return util::none;
+//       return {};
 //   }
 // }
 

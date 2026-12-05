@@ -17,9 +17,6 @@
 // #include "net/receive_policy.hpp"
 
 // #include "util/config.hpp"
-// #include "util/error.hpp"
-// #include "util/error_or.hpp"
-// #include "util/format.hpp"
 
 // #include "net_test.hpp"
 
@@ -62,13 +59,12 @@
 //     vars_.configured_policy = policy;
 //   }
 
-//   util::error init(const util::config& cfg) override {
+//   std::error_code init(const util::config& cfg) override {
 //     if (auto err = transport_base::init(cfg)) {
 //       return err;
 //     }
 //     if (!nonblocking(handle(), true)) {
-//       return {util::error_code::runtime_error,
-//               "Failed to set nonblocking on sock={0}", handle().id};
+//       return {errno, std::system_category()};
 //     }
 //     return next_layer_.init(cfg);
 //   }
@@ -115,10 +111,10 @@
 //     // nop
 //   }
 
-//   util::error init(const util::config&) {
+//   std::error_code init(const util::config&) {
 //     vars_.initialized = true;
 //     parent_.configure_next_read(receive_policy::exactly(1024));
-//     return util::none;
+//     return {};
 //   }
 
 //   manager_result produce() {

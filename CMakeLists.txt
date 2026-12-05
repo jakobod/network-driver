@@ -68,6 +68,7 @@ file(GLOB_RECURSE LIB_NET_HEADERS "${CMAKE_CURRENT_SOURCE_DIR}/libnet/*.hpp")
 
 # New source files have to be added here
 set(LIB_NET_SOURCES
+  src/net/error.cpp
   src/net/multiplexer.cpp
   src/net/operation.cpp
   src/net/uri.cpp
@@ -99,7 +100,6 @@ set(LIB_NET_SOURCES
   src/util/binary_serializer.cpp
   src/util/cli_parser.cpp
   src/util/config.cpp
-  src/util/error.cpp
   src/util/format.cpp
 )
 
@@ -159,6 +159,7 @@ if (LIB_NET_ENABLE_TESTS)
     lib_net_test
     test/net_test_main.cpp
     test/net/datagram_socket.cpp
+    test/net/error.cpp
     test/net/multiplexer.cpp
     test/net/socket_guard.cpp
     test/net/tcp_socket.cpp

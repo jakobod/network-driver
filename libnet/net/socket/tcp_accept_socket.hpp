@@ -14,6 +14,8 @@
 #include "net/socket/socket.hpp"
 
 #include <cstdint>
+#include <expected>
+#include <system_error>
 
 namespace net {
 
@@ -34,7 +36,7 @@ using acceptor_pair = std::pair<tcp_accept_socket, uint16_t>;
 /// @param sock The TCP accept socket to configure.
 /// @param conn_backlog The maximum number of pending connections allowed.
 /// @return An error if the operation fails, or success otherwise.
-util::error listen(tcp_accept_socket sock, int conn_backlog);
+[[nodiscard]] std::error_code listen(tcp_accept_socket sock, int conn_backlog);
 
 /// @brief Accepts an incoming TCP connection from a listening socket.
 /// Blocks until a client connection is available. The returned socket
@@ -48,7 +50,7 @@ tcp_stream_socket accept(tcp_accept_socket sock);
 /// @param ep The IPv4 endpoint (address and port) to bind and listen on.
 /// @param conn_backlog The maximum number of pending connections (default: 10).
 /// @return Either an acceptor_pair (socket and bound port) or an error.
-util::error_or<acceptor_pair>
+[[nodiscard]] std::expected<acceptor_pair, std::error_code>
 make_tcp_accept_socket(const ip::v4_endpoint& ep, const int conn_backlog = 10);
 
 } // namespace net

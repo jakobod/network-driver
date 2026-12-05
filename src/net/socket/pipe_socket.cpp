@@ -8,20 +8,21 @@
 
 #include "net/socket/pipe_socket.hpp"
 
-#include "util/error_or.hpp"
 #include "util/logger.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <sys/uio.h>
 #include <unistd.h>
 
 namespace net {
 
-util::error_or<pipe_socket_pair> make_pipe() {
+std::expected<pipe_socket_pair, std::error_code> make_pipe() {
   std::array<socket_id, 2> pipefds;
   if (pipe(pipefds.data()) != 0) {
-    return util::error(util::error_code::socket_operation_failed,
-                       "make_pipe: {0}", last_socket_error_as_string());
+    const std::error_code err{errno, std::system_category()};
+    LOG_ERROR("make_pipe: ", err.message());
+    return std::unexpected{err};
   }
   LOG_DEBUG("Created pipe with fds=[", pipefds[0], ",", pipefds[1], "]");
   return std::make_pair(pipe_socket{pipefds[0]}, pipe_socket{pipefds[1]});

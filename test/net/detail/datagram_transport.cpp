@@ -20,8 +20,6 @@
 #include "util/byte_literals.hpp"
 #include "util/byte_span.hpp"
 #include "util/config.hpp"
-#include "util/error.hpp"
-#include "util/error_or.hpp"
 
 #include "multiplexer_mock.hpp"
 #include "net_test.hpp"
@@ -29,6 +27,7 @@
 #include <algorithm>
 #include <cstring>
 #include <numeric>
+#include <system_error>
 #include <thread>
 
 using namespace net;
@@ -47,9 +46,9 @@ struct dummy_application {
     // nop
   }
 
-  util::error init(auto& parent, const util::config&) {
+  std::error_code init(auto& parent, const util::config&) {
     parent.configure_next_read(receive_policy::up_to(16_KB));
-    return util::none;
+    return {};
   }
 
   manager_result produce(auto& parent) {
@@ -124,7 +123,7 @@ TEST_F(datagram_transport_test, handle_read_event) {
   net::ip::v4_endpoint receiver_ep{net::ip::v4_address::localhost, reader_port};
   event_manager_type mgr(*reader, &mpx, test_data, receiver_ep, received_data,
                          last_timeout_id);
-  ASSERT_EQ(mgr.init(cfg), util::none);
+  ASSERT_EQ(mgr.init(cfg), std::error_code{});
 
   std::jthread write_thread([this] {
     const auto res = test::write_all(
@@ -153,7 +152,7 @@ TEST_F(datagram_transport_test, handle_write_event) {
   net::ip::v4_endpoint receiver_ep{net::ip::v4_address::localhost, reader_port};
   event_manager_type mgr(*writer, &mpx, test_data, receiver_ep, received_data,
                          last_timeout_id);
-  ASSERT_EQ(mgr.init(cfg), util::none);
+  ASSERT_EQ(mgr.init(cfg), std::error_code{});
 
   std::jthread read_thread([this, &receive_buffer] {
     const auto [res, ep] = test::read_all(*reader, receive_buffer);
@@ -194,7 +193,7 @@ TEST_F(datagram_transport_test, uring_handle_read_completion) {
                                                       test_data, receiver_ep,
                                                       received_data,
                                                       last_timeout_id);
-  ASSERT_EQ(mgr->init(cfg), util::none);
+  ASSERT_EQ(mgr->init(cfg), std::error_code{});
   mgr->enable(operation::read);
 
   std::atomic_bool running = true;
@@ -228,7 +227,7 @@ TEST_F(datagram_transport_test, uring_handle_write_completion) {
                                                       test_data, receiver_ep,
                                                       received_data,
                                                       last_timeout_id);
-  ASSERT_EQ(mgr->init(cfg), util::none);
+  ASSERT_EQ(mgr->init(cfg), std::error_code{});
   mgr->enable(operation::write);
 
   std::atomic_bool running = true;

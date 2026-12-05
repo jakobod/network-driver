@@ -23,9 +23,6 @@
 #  include "util/binary_serializer.hpp"
 #  include "util/byte_span.hpp"
 #  include "util/config.hpp"
-#  include "util/error.hpp"
-#  include "util/error_or.hpp"
-#  include "util/format.hpp"
 #  include "util/intrusive_ptr.hpp"
 #  include "util/logger.hpp"
 
@@ -64,20 +61,18 @@ uring_multiplexer::~uring_multiplexer() {
   }
 }
 
-util::error uring_multiplexer::init(manager_factory factory,
-                                    const util::config& cfg) {
+std::error_code uring_multiplexer::init(manager_factory factory,
+                                        const util::config& cfg) {
   LOG_TRACE();
   if (initialized_) {
-    return util::error{util::error_code::runtime_error,
-                       "multiplexer_base was already initialized"};
+    return error::already_initialized;
   }
   LOG_DEBUG("initializing uring_multiplexer");
   set_thread_id(std::this_thread::get_id());
 
   if (auto res = io_uring_queue_init(max_uring_depth, &uring_, 0); res < 0) {
     fprintf(stderr, "io_uring_queue_init failed: %s\n", strerror(-res));
-    return {util::error_code::runtime_error,
-            "[uring_multiplexer]: initializing uring failed"};
+    return {-res, std::system_category()};
   }
   LOG_DEBUG("Created io_uring with depth ", NET_ARG(max_uring_depth));
 
@@ -90,7 +85,7 @@ util::error uring_multiplexer::init(manager_factory factory,
   }
 
   set_thread_id();
-  return util::none;
+  return {};
 }
 
 // -- IO Operation submission --------------------------------------------------
@@ -269,16 +264,16 @@ void uring_multiplexer::disable(manager_base& mgr, operation op, bool remove) {
   }
 }
 
-util::error uring_multiplexer::poll_once(bool blocking) {
+std::error_code uring_multiplexer::poll_once(bool blocking) {
   using namespace std::chrono;
   LOG_TRACE();
 
   // Submit any pending operations
   int submit_res = io_uring_submit(&uring_);
   if (submit_res < 0) {
-    return {util::error_code::runtime_error,
-            util::format("io_uring_submit failed: {0}",
-                         util::last_error_as_string())};
+    const std::error_code err{-submit_res, std::system_category()};
+    LOG_ERROR("io_uring_submit failed: ", err.message());
+    return err;
   }
   LOG_DEBUG("Submitted ", submit_res, " operations to io_uring");
 
@@ -301,15 +296,15 @@ util::error uring_multiplexer::poll_once(bool blocking) {
   int ret = io_uring_wait_cqe_timeout(&uring_, &cqe, timeout_ptr);
 
   if (ret < 0 && ret != -ETIME && ret != -EINTR) {
-    return {util::error_code::runtime_error,
-            util::format("io_uring_wait_cqe_timeout failed: {0}",
-                         util::last_error_as_string())};
+    const std::error_code err{-ret, std::system_category()};
+    LOG_ERROR("io_uring_wait_cqe_timeout failed: ", err.message());
+    return err;
   }
 
   // Handle all timeouts and io-events that have been registered
   handle_timeouts();
   handle_events();
-  return util::none;
+  return {};
 }
 
 void uring_multiplexer::handle_events() {
@@ -357,13 +352,13 @@ void uring_multiplexer::handle_events() {
   io_uring_cq_advance(&uring_, count);
 }
 
-util::error_or<uring_multiplexer_ptr>
+std::expected<uring_multiplexer_ptr, std::error_code>
 make_uring_multiplexer(uring_multiplexer::manager_factory factory,
                        const util::config& cfg) {
   LOG_TRACE();
   auto mpx = std::make_shared<uring_multiplexer>();
   if (auto err = mpx->init(std::move(factory), cfg)) {
-    return err;
+    return std::unexpected{err};
   }
   return mpx;
 }

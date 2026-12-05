@@ -18,19 +18,19 @@
 #  include "net/ip/v4_address.hpp"
 #  include "net/ip/v4_endpoint.hpp"
 
+#  include "net/error.hpp"
 #  include "net/manager_result.hpp"
 #  include "net/socket/stream_socket.hpp"
 #  include "net/socket/tcp_stream_socket.hpp"
 #  include "net/socket_guard.hpp"
 
 #  include "util/config.hpp"
-#  include "util/error.hpp"
-#  include "util/error_or.hpp"
 #  include "util/intrusive_ptr.hpp"
 
 #  include <chrono>
 #  include <gmock/gmock.h>
 #  include <memory>
+#  include <system_error>
 #  include <thread>
 #  include <tuple>
 
@@ -157,7 +157,7 @@ struct uring_multiplexer_test : public testing::Test {
     auto factory = [this](net::socket handle, detail::multiplexer_base* mpx) {
       return util::make_intrusive<dummy_socket_manager>(handle, mpx, state);
     };
-    EXPECT_EQ(mpx.init(std::move(factory), cfg), util::none);
+    EXPECT_EQ(mpx.init(std::move(factory), cfg), std::error_code{});
     mpx.set_thread_id(std::this_thread::get_id());
     default_num_socket_managers = mpx.num_socket_managers();
   }
@@ -172,7 +172,7 @@ struct uring_multiplexer_test : public testing::Test {
                   const std::size_t max_num_polls = 10) {
     std::size_t num_polls = 0;
     do {
-      EXPECT_EQ(mpx.poll_once(blocking), util::none);
+      EXPECT_EQ(mpx.poll_once(blocking), std::error_code{});
     } while (!predicate() && (num_polls++ < max_num_polls));
     return predicate();
   }
@@ -308,16 +308,21 @@ TEST_F(uring_multiplexer_test, releases_managers_on_destruction) {
                       detail::uring_multiplexer*) -> detail::uring_manager_ptr {
       return nullptr;
     };
-    ASSERT_EQ(other.init(std::move(factory), cfg), util::none);
+    ASSERT_EQ(other.init(std::move(factory), cfg), std::error_code{});
     other.set_thread_id(std::this_thread::get_id());
     other.add(util::make_intrusive<dummy_socket_manager>(sockets.first, &other,
                                                          state),
               operation::read);
-    ASSERT_EQ(other.poll_once(false), util::none);
+    ASSERT_EQ(other.poll_once(false), std::error_code{});
   }
   // The peer must notice that the connection has been closed
   util::byte_array<1> buf;
   EXPECT_EQ(read(guard.get(), buf), 0);
+}
+
+TEST_F(uring_multiplexer_test, init_twice) {
+  EXPECT_EQ(mpx.init(detail::uring_multiplexer::manager_factory{}, cfg),
+            error::already_initialized);
 }
 
 #endif

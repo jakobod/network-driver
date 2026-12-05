@@ -23,8 +23,6 @@
 #include "net/socket_guard.hpp"
 
 #include "util/config.hpp"
-#include "util/error.hpp"
-#include "util/error_or.hpp"
 #include "util/intrusive_ptr.hpp"
 
 #include "net_test.hpp"
@@ -32,6 +30,7 @@
 #include <cerrno>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <system_error>
 
 using namespace net;
 using namespace net::ip;
@@ -43,7 +42,7 @@ constexpr std::byte oversized_reply_marker{0xFE};
 
 /// Mirrors everything, except for datagrams starting with one of the markers
 struct datagram_mirror_application {
-  util::error init(auto&, const util::config&) { return util::none; }
+  std::error_code init(auto&, const util::config&) { return {}; }
 
   manager_result produce(auto&) { return manager_result::ok; }
 

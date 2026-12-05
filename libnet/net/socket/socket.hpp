@@ -14,7 +14,9 @@
 #include "net/socket/socket_id.hpp"
 
 #include <cstddef>
+#include <expected>
 #include <string>
+#include <system_error>
 
 namespace net {
 
@@ -85,8 +87,8 @@ void shutdown(socket sock, operation how);
 /// @brief Binds a socket to the specified endpoint.
 /// @param sock The socket to bind.
 /// @param ep The endpoint address and port to bind to.
-/// @return An error if binding failed, util::none on success.
-util::error bind(socket sock, ip::v4_endpoint ep);
+/// @return An error if binding failed, success otherwise.
+[[nodiscard]] std::error_code bind(socket sock, ip::v4_endpoint ep);
 
 /// @brief Returns the last socket error code in this thread.
 /// @return The errno value from the last failed socket operation.
@@ -111,7 +113,7 @@ bool nonblocking(socket x, bool new_value);
 /// @brief Returns the port number of the specified socket.
 /// @param x The socket to query.
 /// @return The port number if the socket is bound, or an error if not.
-util::error_or<uint16_t> port_of(socket x);
+[[nodiscard]] std::expected<uint16_t, std::error_code> port_of(socket x);
 
 /// @brief Enables or disables the SO_REUSEADDR option on a socket.
 /// Allows reusing a port that is in TIME_WAIT state.

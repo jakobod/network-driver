@@ -15,8 +15,10 @@
 
 #include "net/detail/manager_base.hpp"
 
-#include "util/exception.hpp"
 #include "util/logger.hpp"
+
+#include <cerrno>
+#include <system_error>
 
 namespace net::detail {
 
@@ -35,16 +37,17 @@ public:
     LOG_TRACE();
   }
 
-  util::error init(const util::config& cfg) override {
+  [[nodiscard]] std::error_code init(const util::config& cfg) override {
     LOG_TRACE();
     if (auto err = manager_base::init(cfg)) {
       return err;
     }
     if (!nonblocking(handle(), true)) {
-      return util::error{util::error_code::runtime_error,
-                         "Failed to set nonblocking"};
+      const std::error_code err{errno, std::system_category()};
+      LOG_ERROR("Failed to set nonblocking: ", err.message());
+      return err;
     }
-    return util::none;
+    return {};
   }
 
   // -- Event handling ---------------------------------------------------------

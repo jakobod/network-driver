@@ -12,6 +12,9 @@
 
 #include "net/socket/stream_socket.hpp"
 
+#include <expected>
+#include <system_error>
+
 namespace net {
 
 /// @brief TCP stream socket for bidirectional communication.
@@ -26,7 +29,7 @@ struct tcp_stream_socket : stream_socket {
 /// @brief Creates and connects a TCP stream socket to a remote endpoint.
 /// @param ep The IPv4 endpoint (address and port) to connect to.
 /// @return Either a connected tcp_stream_socket or an error.
-util::error_or<tcp_stream_socket>
+[[nodiscard]] std::expected<tcp_stream_socket, std::error_code>
 make_connected_tcp_stream_socket(const ip::v4_endpoint& ep);
 
 /// @brief Enables or disables Nagle's algorithm (TCP_NODELAY option).
