@@ -29,6 +29,7 @@
 
 #include "net_test.hpp"
 
+#include <cerrno>
 #include <sys/socket.h>
 #include <sys/time.h>
 
@@ -84,7 +85,10 @@ struct udp_client {
   /// Returns the received datagram, empty if nothing was received in time
   util::byte_buffer receive() {
     util::byte_buffer buf(2048);
-    const auto res = read(*socket, buf).second;
+    auto res = read(*socket, buf).second;
+    while ((res < 0) && (errno == EINTR)) {
+      res = read(*socket, buf).second; // Interrupted, e.g., by io_uring
+    }
     buf.resize(res > 0 ? res : 0);
     return buf;
   }

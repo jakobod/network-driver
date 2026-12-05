@@ -105,7 +105,7 @@ public:
 
   void enqueue(util::const_byte_span bytes) {
     auto buf = transport_base::get_buffer();
-    buf.assign(bytes.begin(), bytes.end());
+    buf.insert(buf.end(), bytes.begin(), bytes.end());
     enqueue(std::move(buf));
   }
 

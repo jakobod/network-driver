@@ -88,6 +88,9 @@ using event_manager_type = event_datagram_transport<dummy_application>;
 using uring_manager_type = uring_datagram_transport<dummy_application>;
 #endif
 
+// Polling does not block, i.e., this has to outlast the thread of the peer
+[[maybe_unused]] constexpr std::size_t max_polls = 1'000'000;
+
 struct datagram_transport_test : public testing::Test {
   datagram_transport_test() {
     {
@@ -207,7 +210,7 @@ TEST_F(datagram_transport_test, uring_handle_read_completion) {
     [this, &running] {
       return !running && (received_data.size() == test_data.size());
     },
-    *uring_mpx, 100));
+    *uring_mpx, max_polls));
   EXPECT_EQ(received_data.size(), test_data.size());
   EXPECT_TRUE(
     std::equal(received_data.begin(), received_data.end(), test_data.begin()));
@@ -239,7 +242,7 @@ TEST_F(datagram_transport_test, uring_handle_write_completion) {
   });
 
   EXPECT_TRUE(
-    test::poll_until([&running] { return !running; }, *uring_mpx, 100));
+    test::poll_until([&running] { return !running; }, *uring_mpx, max_polls));
   read_thread.join();
   EXPECT_EQ(receive_buffer, test_data);
 }
