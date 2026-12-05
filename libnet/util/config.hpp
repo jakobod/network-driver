@@ -73,9 +73,14 @@ public:
   /// @tparam Entry The value type (must be bool, int64_t, double, or string).
   /// @param key The configuration key.
   /// @param entry The configuration value.
+  /// @return util::error::duplicate_key if the key already has an entry, which
+  /// stays unchanged. Success otherwise.
   template <meta::one_of<bool, std::int64_t, double, std::string> Entry>
-  void add_config_entry(key_type key, Entry entry) {
-    config_values_.emplace(std::move(key), std::move(entry));
+  [[nodiscard]] std::error_code add_config_entry(key_type key, Entry entry) {
+    if (!config_values_.emplace(std::move(key), std::move(entry)).second) {
+      return error::duplicate_key;
+    }
+    return {};
   }
 
   /// @brief Checks if the configuration contains a specific typed entry.

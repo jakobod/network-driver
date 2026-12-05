@@ -24,7 +24,9 @@
 #include "net_test.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
+#include <limits>
 #include <numeric>
 #include <ranges>
 #include <system_error>
@@ -109,6 +111,19 @@ struct event_stream_transport_test : public testing::Test, public test_data {
 };
 
 } // namespace
+
+TEST_F(event_stream_transport_test, init_rejects_negative_settings) {
+  for (const std::int64_t value :
+       {std::int64_t{-1}, std::numeric_limits<std::int64_t>::min()}) {
+    util::config bad;
+    ASSERT_FALSE(bad.add_config_entry("transport.max-enqueued-bytes", value));
+    EXPECT_EQ(mgr.init(bad), std::errc::invalid_argument) << value;
+  }
+  util::config zero;
+  ASSERT_FALSE(
+    zero.add_config_entry("transport.max-enqueued-bytes", std::int64_t{0}));
+  EXPECT_EQ(mgr.init(zero), std::error_code{});
+}
 
 TEST_F(event_stream_transport_test, handle_read_event) {
   std::thread writer{[this] { test::write_all(sockets.second, data); }};

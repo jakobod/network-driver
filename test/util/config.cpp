@@ -56,10 +56,10 @@ struct temp_file {
 
 config create_sample_config() {
   util::config cfg;
-  cfg.add_config_entry(key1, "value1"s);
-  cfg.add_config_entry(key2, true);
-  cfg.add_config_entry(key3, std::int64_t{123456789});
-  cfg.add_config_entry(key4, 1234.5678);
+  EXPECT_FALSE(cfg.add_config_entry(key1, "value1"s));
+  EXPECT_FALSE(cfg.add_config_entry(key2, true));
+  EXPECT_FALSE(cfg.add_config_entry(key3, std::int64_t{123456789}));
+  EXPECT_FALSE(cfg.add_config_entry(key4, 1234.5678));
   return cfg;
 }
 
@@ -72,6 +72,13 @@ TEST(config, add_config_entry) {
   for (const auto& p : sample_entries) {
     EXPECT_EQ(dict.at(p.first), p.second);
   }
+}
+
+TEST(config, add_config_entry_rejects_duplicates) {
+  util::config cfg = create_sample_config();
+  EXPECT_EQ(cfg.add_config_entry(key1, "other"s), util::error::duplicate_key);
+  EXPECT_EQ(cfg.add_config_entry(key1, true), util::error::duplicate_key);
+  EXPECT_EQ(cfg.get<std::string>(key1), "value1"s);
 }
 
 TEST(config, get) {

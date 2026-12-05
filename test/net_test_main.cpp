@@ -11,10 +11,14 @@
 #include "util/config.hpp"
 #include "util/logger.hpp"
 
+#include <cstdlib>
+
 int main(int argc, char** argv) {
   // Disables logging alltogether
   util::config cfg;
-  cfg.add_config_entry("logger.terminal-output", false);
+  if (const auto err = cfg.add_config_entry("logger.terminal-output", false)) {
+    return EXIT_FAILURE;
+  }
   LOG_INIT(cfg);
   testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

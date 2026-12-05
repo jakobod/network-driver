@@ -309,7 +309,7 @@ TEST_F(multiplexer_test, reads_data_sent_before_disconnect) {
 TEST_F(multiplexer_test, keeps_its_own_config) {
   multiplexer other;
   auto cfg = std::make_unique<util::config>();
-  cfg->add_config_entry("key", std::int64_t{42});
+  ASSERT_FALSE(cfg->add_config_entry("key", std::int64_t{42}));
   auto factory = [this](net::socket handle, detail::multiplexer_base* mpx) {
     return util::make_intrusive<dummy_socket_manager>(handle, mpx, state);
   };
@@ -331,11 +331,11 @@ TEST_F(multiplexer_test, init_rejects_invalid_config) {
   for (const std::int64_t port : {-1, 65536, 1'000'000}) {
     multiplexer other;
     util::config cfg;
-    cfg.add_config_entry("multiplexer.port", port);
+    ASSERT_FALSE(cfg.add_config_entry("multiplexer.port", port));
     EXPECT_EQ(other.init(factory, cfg), error::invalid_port) << port;
   }
   multiplexer other;
   util::config cfg;
-  cfg.add_config_entry("multiplexer.port", std::string{"x"});
+  ASSERT_FALSE(cfg.add_config_entry("multiplexer.port", std::string{"x"}));
   EXPECT_EQ(other.init(factory, cfg), util::error::wrong_type);
 }

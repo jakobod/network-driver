@@ -91,16 +91,18 @@ bool cli_parser::contains_option(const std::string& id) const {
 }
 
 std::size_t cli_parser::num_option_values(const std::string& id) const {
-  return parsed_.at(id).size();
+  return option_values(id).size();
 }
 
 bool cli_parser::has_option_value(const std::string& id) const {
-  return num_option_values(id) != 0;
+  return !option_values(id).empty();
 }
 
 const cli_parser::string_list&
 cli_parser::option_values(const std::string& id) const {
-  return parsed_.at(id);
+  static const string_list no_values;
+  const auto it = parsed_.find(id);
+  return it == parsed_.end() ? no_values : it->second;
 }
 
 const std::string* cli_parser::find_value(const std::string& id,
@@ -140,13 +142,13 @@ std::error_code cli_parser::parse_shortform_opt(std::string_view opt,
     if (pos == options_.end()) {
       return error::unknown_option;
     }
-    auto& values = parsed_[pos->id_];
     if (!pos->has_value_) {
+      parsed_.try_emplace(pos->id_);
       continue;
     }
     if (opt.size() > 1) {
       // The following chars are the argument value
-      values.emplace_back(opt.substr(1));
+      parsed_[pos->id_].emplace_back(opt.substr(1));
       return {};
     }
     // The argument may have been specified with whitespace (-o option)
@@ -154,7 +156,7 @@ std::error_code cli_parser::parse_shortform_opt(std::string_view opt,
       return error::missing_option_value;
     }
     args = args.subspan(1);
-    values.emplace_back(args.front());
+    parsed_[pos->id_].emplace_back(args.front());
     return {};
   }
   return {};

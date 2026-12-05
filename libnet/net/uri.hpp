@@ -33,18 +33,13 @@ public:
   [[nodiscard]] static std::expected<uri, std::error_code>
   make(std::string uri_string);
 
-  /// @brief Copies are parsed again, the parts refer to the original string.
-  uri(const uri& other);
-
-  /// @brief Copies are parsed again, the parts refer to the original string.
-  uri& operator=(const uri& other);
-
   /// @brief Retrieves the original uri string.
   /// @return The original URI string.
   std::string_view original() const noexcept { return original_; }
 
   /// @brief Returns the URI scheme.
-  /// @return A const reference to the scheme string.
+  /// @return The scheme, empty if the URI has none. The view refers to this
+  /// object.
   std::string_view scheme() const noexcept { return scheme_; }
 
   /// @brief Returns the URI authority (endpoint).
@@ -52,20 +47,16 @@ public:
   const ip::v4_endpoint& authority() const noexcept { return auth_; }
 
   /// @brief Returns the URI path components.
-  /// @return A const reference to the path vector.
-  std::span<const std::string_view> path() const noexcept { return path_; }
+  /// @return The path components. The span refers to this object.
+  std::span<const std::string> path() const noexcept { return path_; }
 
   /// @brief Returns the URI query parameters.
-  /// @return A const reference to the queries vector.
-  std::span<const std::string_view> queries() const noexcept {
-    return queries_;
-  }
+  /// @return The query parameters. The span refers to this object.
+  std::span<const std::string> queries() const noexcept { return queries_; }
 
   /// @brief Returns the URI fragment identifiers.
-  /// @return A const reference to the fragments vector.
-  std::span<const std::string_view> fragments() const noexcept {
-    return fragments_;
-  }
+  /// @return The fragment identifiers. The span refers to this object.
+  std::span<const std::string> fragments() const noexcept { return fragments_; }
 
   /// @brief Compares two uri instances
   /// @param lhs const reference to the left hand side instance
@@ -88,12 +79,13 @@ private:
 
   std::string original_;
 
-  // Parsed uri parts
-  std::string_view scheme_;
+  // Parsed uri parts, stored as copies so that copying and moving the uri
+  // can't invalidate them.
+  std::string scheme_;
   ip::v4_endpoint auth_;
-  std::vector<std::string_view> path_;
-  std::vector<std::string_view> queries_;
-  std::vector<std::string_view> fragments_;
+  std::vector<std::string> path_;
+  std::vector<std::string> queries_;
+  std::vector<std::string> fragments_;
 };
 
 std::string_view to_string(const uri& uri) noexcept;

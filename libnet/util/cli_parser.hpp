@@ -142,17 +142,20 @@ public:
 
   /// @brief Returns the number of argument values for an option.
   /// @param id The unique ID of the option.
-  /// @return The count of values provided for this option.
+  /// @return The count of values provided for this option, 0 if the option
+  /// was not specified.
   std::size_t num_option_values(const std::string& id) const;
 
   /// @brief Checks whether an option has at least one argument value.
   /// @param id The unique ID of the option.
-  /// @return True if the option has at least one value.
+  /// @return True if the option has at least one value, false if it has none
+  /// or was not specified.
   bool has_option_value(const std::string& id) const;
 
   /// @brief Returns all argument values for an option.
   /// @param id The unique ID of the option.
-  /// @return A const reference to the list of argument strings.
+  /// @return A const reference to the list of argument strings, which is empty
+  /// if the option has no values or was not specified.
   const string_list& option_values(const std::string& id) const;
 
   // -- Option value access/conversion -----------------------------------------

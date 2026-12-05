@@ -267,7 +267,21 @@ TEST(cli_parser, missing_values_are_errors) {
   for (auto args : cases) {
     auto parser = make();
     EXPECT_EQ(parser.parse(args), error::missing_option_value) << args.back();
+    EXPECT_FALSE(parser.contains_option("out")) << args.back();
   }
+}
+
+TEST(cli_parser, queries_of_options_that_were_not_given) {
+  cli_parser parser;
+  parser.register_option("out", "out", 'o', true);
+  std::vector<const char*> args{"./program"};
+  ASSERT_FALSE(parser.parse(args));
+  EXPECT_FALSE(parser.contains_option("out"));
+  EXPECT_EQ(parser.num_option_values("out"), std::size_t{0});
+  EXPECT_FALSE(parser.has_option_value("out"));
+  EXPECT_TRUE(parser.option_values("out").empty());
+  EXPECT_FALSE(parser.contains_option("unregistered"));
+  EXPECT_EQ(parser.num_option_values("unregistered"), std::size_t{0});
 }
 
 TEST(cli_parser, empty_arguments) {

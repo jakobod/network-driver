@@ -131,7 +131,7 @@ struct datagram_uring_backend {
 template <typename Backend>
 struct datagram_transport_full_integration : public testing::Test {
   void SetUp() override {
-    cfg.add_config_entry("multiplexer.enable_tcp", false);
+    ASSERT_FALSE(cfg.add_config_entry("multiplexer.enable_tcp", false));
     mpx = Backend::make_mpx(cfg);
     auto [sock, port] = UNPACK_EXPRESSION(make_udp_datagram_socket(0));
     server = v4_endpoint{v4_address::localhost, port};

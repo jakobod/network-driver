@@ -13,6 +13,7 @@
 #include <memory>
 #include <ranges>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "net_test.hpp"
@@ -40,16 +41,32 @@ TEST(uri_test, parse) {
     std::equal(fragments.begin(), fragments.end(), uri.fragments().begin()));
 }
 
-TEST(uri_test, copy_does_not_refer_to_source) {
+static_assert(std::is_nothrow_move_constructible_v<net::uri>);
+static_assert(std::is_nothrow_move_assignable_v<net::uri>);
+
+TEST(uri_test, copy_and_move_keep_the_parts) {
   auto source
-    = std::make_unique<net::uri>(*net::uri::make("tcp://127.0.0.1:80/path"));
-  const net::uri copy{*source};
-  const auto* begin = copy.original().data();
-  const auto* end = begin + copy.original().size();
-  EXPECT_GE(copy.scheme().data(), begin);
-  EXPECT_LT(copy.scheme().data(), end);
+    = std::make_unique<net::uri>(*net::uri::make("tcp://127.0.0.1:80/p?q#f"));
+  net::uri copy{*source};
+  EXPECT_EQ(copy, *source);
+  net::uri moved{std::move(*source)};
   source.reset();
-  EXPECT_EQ(copy.scheme(), "tcp");
+  EXPECT_EQ(moved, copy);
+  for (const auto* u : {&copy, &moved}) {
+    EXPECT_EQ(u->original(), "tcp://127.0.0.1:80/p?q#f");
+    EXPECT_EQ(u->scheme(), "tcp");
+    ASSERT_EQ(u->path().size(), std::size_t{1});
+    EXPECT_EQ(u->path().front(), "p");
+    ASSERT_EQ(u->queries().size(), std::size_t{1});
+    EXPECT_EQ(u->queries().front(), "q");
+    ASSERT_EQ(u->fragments().size(), std::size_t{1});
+    EXPECT_EQ(u->fragments().front(), "f");
+  }
+  net::uri assigned = *net::uri::make("1.2.3.4:5");
+  assigned = copy;
+  EXPECT_EQ(assigned, copy);
+  assigned = std::move(moved);
+  EXPECT_EQ(assigned, copy);
 }
 
 TEST(uri_test, optional_scheme_and_nested_uri) {

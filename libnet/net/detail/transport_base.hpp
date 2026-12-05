@@ -33,7 +33,8 @@ public:
   /// Sets up tuneable parameters from the configuration object.
   /// @param cfg The configuration object with transport_base settings.
   /// @return util::error::wrong_type if a setting has another type than an
-  /// integer, success otherwise.
+  /// integer, std::errc::invalid_argument if a setting is negative, success
+  /// otherwise.
   [[nodiscard]] std::error_code init(const util::config& cfg) {
     struct setting {
       const char* key;
@@ -51,6 +52,9 @@ public:
       const auto value = cfg.get_or(key, fallback);
       if (!value) {
         return value.error();
+      }
+      if (*value < 0) {
+        return std::make_error_code(std::errc::invalid_argument);
       }
       *member = static_cast<size_t>(*value);
     }
