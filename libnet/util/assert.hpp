@@ -38,7 +38,9 @@ inline void assert_fail(const char* condition, const char* file, int line) {
 /// @param file The source file where assertion occurred
 /// @param line The line number where assertion occurred
 /// @param message Debug information message to display
-inline void assert_fail(const char* condition, const char* file, int line,
+inline void assert_fail(const char* condition,
+                        const char* file,
+                        int line,
                         const char* message) {
   std::cerr << "\n=== ASSERTION FAILED ===\n"
             << "File: " << file << ":" << line << "\n"

@@ -14,16 +14,16 @@
 #include <array>
 
 TEST(format_test, split_string_by_string_delimiter) {
-  std::array<std::string, 9> expected{"1", "2", "3", "4", "5",
-                                      "6", "7", "8", "9"};
+  std::array<std::string, 9> expected{
+    "1", "2", "3", "4", "5", "6", "7", "8", "9"};
   const auto res = util::split("1--2--3--4--5--6--7--8--9", "--");
   ASSERT_EQ(res.size(), expected.size());
   ASSERT_TRUE(std::equal(res.begin(), res.end(), expected.begin()));
 }
 
 TEST(format_test, split_string_by_char_delimiter) {
-  std::array<std::string, 9> expected{"1", "2", "3", "4", "5",
-                                      "6", "7", "8", "9"};
+  std::array<std::string, 9> expected{
+    "1", "2", "3", "4", "5", "6", "7", "8", "9"};
   const auto res = util::split("1-2-3-4-5-6-7-8-9", '-');
   ASSERT_EQ(res.size(), expected.size());
   ASSERT_TRUE(std::equal(res.begin(), res.end(), expected.begin()));
@@ -31,8 +31,8 @@ TEST(format_test, split_string_by_char_delimiter) {
 
 TEST(format_test, join_string) {
   const std::string_view expected{"1-2-3-4-5-6-7-8-9"};
-  const std::vector<std::string> parts{"1", "2", "3", "4", "5",
-                                       "6", "7", "8", "9"};
+  const std::vector<std::string> parts{
+    "1", "2", "3", "4", "5", "6", "7", "8", "9"};
   const auto res = util::join(parts, '-');
   ASSERT_EQ(expected, res);
 }

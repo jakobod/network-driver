@@ -22,8 +22,8 @@
 namespace net {
 
 std::error_code listen(tcp_accept_socket sock, int conn_backlog) {
-  LOG_DEBUG("listen on ", NET_ARG2("socket", sock.id), ", ",
-            NET_ARG(conn_backlog));
+  LOG_DEBUG(
+    "listen on ", NET_ARG2("socket", sock.id), ", ", NET_ARG(conn_backlog));
   if (::listen(sock.id, conn_backlog) != 0) {
     const std::error_code err{errno, std::system_category()};
     LOG_ERROR("failed to set socket ", sock.id, " to listen: ", err.message());
@@ -43,7 +43,9 @@ tcp_stream_socket accept(tcp_accept_socket sock) {
 std::expected<acceptor_pair, std::error_code>
 make_tcp_accept_socket(const ip::v4_endpoint& ep, const int conn_backlog) {
   LOG_DEBUG("Creating tcp_accept_socket for ",
-            NET_ARG2("endpoint", to_string(ep)), ", ", NET_ARG(conn_backlog));
+            NET_ARG2("endpoint", to_string(ep)),
+            ", ",
+            NET_ARG(conn_backlog));
   const tcp_accept_socket sock{::socket(AF_INET, SOCK_STREAM, 0)};
   if (sock == invalid_socket) {
     const std::error_code err{errno, std::system_category()};
@@ -57,10 +59,12 @@ make_tcp_accept_socket(const ip::v4_endpoint& ep, const int conn_backlog) {
     LOG_ERROR("Failed to set reuseaddr: ", err.message());
     return std::unexpected{err};
   }
-  if (auto err = bind(sock, ep))
+  if (auto err = bind(sock, ep)) {
     return std::unexpected{err};
-  if (auto err = listen(sock, conn_backlog))
+  }
+  if (auto err = listen(sock, conn_backlog)) {
     return std::unexpected{err};
+  }
   auto res = port_of(*guard);
   if (!res) {
     return std::unexpected{res.error()};

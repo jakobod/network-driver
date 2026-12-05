@@ -83,9 +83,9 @@ TEST(serialized_size, integral_types) {
   ASSERT_EQ(serialized_size::calculate(i64), sizeof(std::int64_t));
   ASSERT_EQ(serialized_size::calculate(f), sizeof(float));
   ASSERT_EQ(serialized_size::calculate(d), sizeof(double));
-  ASSERT_EQ(serialized_size::calculate(u8, u16, u32, u64, i8, i16, i32, i64, f,
-                                       d),
-            all_sizes_sum);
+  ASSERT_EQ(
+    serialized_size::calculate(u8, u16, u32, u64, i8, i16, i32, i64, f, d),
+    all_sizes_sum);
 }
 
 TEST(serialized_size, byte) {
@@ -123,16 +123,16 @@ TEST(serialized_size, tuple) {
   static constexpr const std::size_t expected_size
     = (sizeof(std::uint32_t) + sizeof(std::uint64_t) + sizeof(std::uint8_t)
        + sizeof(std::uint16_t));
-  ASSERT_EQ(serialized_size::calculate(
-              std::make_tuple(std::uint32_t{420}, std::uint64_t{69},
-                              std::uint8_t{42}, std::uint16_t{1337})),
+  ASSERT_EQ(serialized_size::calculate(std::make_tuple(std::uint32_t{420},
+                                                       std::uint64_t{69},
+                                                       std::uint8_t{42},
+                                                       std::uint16_t{1337})),
             expected_size);
 }
 
 TEST(serialized_size, visit) {
-  static const auto expected_size = serialized_size::calculate(s1, u8, u16, u32,
-                                                               u64, i8, i16,
-                                                               i32, i64, f, d);
+  static const auto expected_size = serialized_size::calculate(
+    s1, u8, u16, u32, u64, i8, i16, i32, i64, f, d);
   static const dummy_class dumm{s1, u8, u16, u32, u64, i8, i16, i32, i64, f, d};
   ASSERT_EQ(serialized_size::calculate(dumm), expected_size);
 }
@@ -140,41 +140,43 @@ TEST(serialized_size, visit) {
 // -- Container tests ----------------------------------------------------------
 
 TEST(serialized_size, c_style_array) {
-  static constexpr const std::uint64_t u64_arr[10] = {0, 1, 2, 3, 4,
-                                                      5, 6, 7, 8, 9};
+  static constexpr const std::uint64_t u64_arr[10]
+    = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
   static constexpr const auto expected_size = sizeof(std::size_t)
                                               + sizeof(u64_arr);
   ASSERT_EQ(serialized_size::calculate(u64_arr), expected_size);
 }
 
 TEST(serialized_size, integral_container) {
-  static constexpr const std::array<std::uint64_t, 10> u64_arr{0, 1, 2, 3, 4,
-                                                               5, 6, 7, 8, 9};
+  static constexpr const std::array<std::uint64_t, 10> u64_arr{
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
   static constexpr const auto expected_size
     = sizeof(std::size_t) + (u64_arr.size() * sizeof(std::uint64_t));
   ASSERT_EQ(serialized_size::calculate(u64_arr), expected_size);
 }
 
 TEST(serialized_size, float_container) {
-  static constexpr const std::array<float, 10> float_arr{0, 1, 2, 3, 4,
-                                                         5, 6, 7, 8, 9};
+  static constexpr const std::array<float, 10> float_arr{
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
   static constexpr const auto expected_size
     = sizeof(std::size_t) + (float_arr.size() * sizeof(float));
   ASSERT_EQ(serialized_size::calculate(float_arr), expected_size);
 }
 
 TEST(serialized_size, double_container) {
-  static constexpr const std::array<double, 10> double_arr{0, 1, 2, 3, 4,
-                                                           5, 6, 7, 8, 9};
+  static constexpr const std::array<double, 10> double_arr{
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
   static constexpr const auto expected_size
     = sizeof(std::size_t) + (double_arr.size() * sizeof(double));
   ASSERT_EQ(serialized_size::calculate(double_arr), expected_size);
 }
 
 TEST(serialized_size, enum_container) {
-  static constexpr const std::array<dummy_enum, 5> enum_arr{
-    dummy_enum::one, dummy_enum::two, dummy_enum::three, dummy_enum::four,
-    dummy_enum::five};
+  static constexpr const std::array<dummy_enum, 5> enum_arr{dummy_enum::one,
+                                                            dummy_enum::two,
+                                                            dummy_enum::three,
+                                                            dummy_enum::four,
+                                                            dummy_enum::five};
   static constexpr const auto expected_size
     = sizeof(std::size_t) + (enum_arr.size() * sizeof(dummy_enum));
   ASSERT_EQ(serialized_size::calculate(enum_arr), expected_size);

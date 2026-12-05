@@ -34,7 +34,8 @@ using acceptor_factory = std::function<manager_base_ptr(net::socket)>;
 template <class ManagerBase>
 class acceptor_base : public ManagerBase {
 public:
-  acceptor_base(tcp_accept_socket handle, multiplexer_base* mpx,
+  acceptor_base(tcp_accept_socket handle,
+                multiplexer_base* mpx,
                 acceptor_factory factory);
 
 protected:
@@ -79,8 +80,8 @@ public:
   manager_result enable(operation op) override;
 
   /// @brief Handles incoming connection on io_uring completion event.
-  manager_result handle_completion(operation op, int res,
-                                   std::uint64_t id) override;
+  manager_result
+  handle_completion(operation op, int res, std::uint64_t id) override;
 };
 
 using uring_acceptor = acceptor<uring_manager>;

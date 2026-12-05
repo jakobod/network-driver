@@ -75,8 +75,10 @@ std::error_code kqueue_multiplexer::init(manager_factory factory,
 void kqueue_multiplexer::add(manager_base_ptr mgr, operation initial) {
   LOG_TRACE();
   if (is_multiplexer_thread()) {
-    LOG_DEBUG("Adding socket_manager with ", NET_ARG2("id", mgr->handle().id),
-              " for ", NET_ARG(initial));
+    LOG_DEBUG("Adding socket_manager with ",
+              NET_ARG2("id", mgr->handle().id),
+              " for ",
+              NET_ARG(initial));
     // Add the mgr to the pollset for both reading and writing and enable it for
     // the initial operations
     mod(mgr->handle().id, (EV_ADD | EV_DISABLE), operation::read_write);
@@ -89,7 +91,9 @@ void kqueue_multiplexer::add(manager_base_ptr mgr, operation initial) {
     }
   } else {
     LOG_DEBUG("Requesting to add socket_manager with ",
-              NET_ARG2("id", mgr->handle().id), " for ", NET_ARG(initial));
+              NET_ARG2("id", mgr->handle().id),
+              " for ",
+              NET_ARG(initial));
     mgr->ref();
     write_to_pipe(pollset_opcode::add, mgr.get(), initial);
   }
@@ -97,9 +101,12 @@ void kqueue_multiplexer::add(manager_base_ptr mgr, operation initial) {
 
 void kqueue_multiplexer::enable(manager_base& mgr, operation op) {
   LOG_TRACE();
-  LOG_DEBUG("Enabling mgr with ", NET_ARG2("id", mgr.handle().id),
-            " registered for ", NET_ARG2("mask", to_string(mgr.mask())),
-            " for ", NET_ARG2("new_event", to_string(op)));
+  LOG_DEBUG("Enabling mgr with ",
+            NET_ARG2("id", mgr.handle().id),
+            " registered for ",
+            NET_ARG2("mask", to_string(mgr.mask())),
+            " for ",
+            NET_ARG2("new_event", to_string(op)));
   if (!mgr.mask_add(op)) {
     return;
   }
@@ -108,9 +115,12 @@ void kqueue_multiplexer::enable(manager_base& mgr, operation op) {
 
 void kqueue_multiplexer::disable(manager_base& mgr, operation op, bool remove) {
   LOG_TRACE();
-  LOG_DEBUG("Disabling mgr with ", NET_ARG2("id", mgr.handle().id),
-            " registered for ", NET_ARG2("mask", to_string(mgr.mask())),
-            " for ", NET_ARG2("event", to_string(op)));
+  LOG_DEBUG("Disabling mgr with ",
+            NET_ARG2("id", mgr.handle().id),
+            " registered for ",
+            NET_ARG2("mask", to_string(mgr.mask())),
+            " for ",
+            NET_ARG2("event", to_string(op)));
   if (!mgr.mask_del(op)) {
     return;
   }
@@ -138,8 +148,12 @@ kqueue_multiplexer::del(manager_map::iterator it) {
 
 void kqueue_multiplexer::mod(int fd, int op, operation events) {
   LOG_TRACE();
-  LOG_DEBUG("Modifying mgr with ", NET_ARG2("id", fd), ", ", NET_ARG(op),
-            ", for ", NET_ARG2("events", to_string(events)));
+  LOG_DEBUG("Modifying mgr with ",
+            NET_ARG2("id", fd),
+            ", ",
+            NET_ARG(op),
+            ", for ",
+            NET_ARG2("events", to_string(events)));
   // kqueue uses separate filters for reading and writing
   const auto push = [&](std::int16_t filter) {
     event_type event;
@@ -170,18 +184,25 @@ std::error_code kqueue_multiplexer::poll_once(bool blocking) {
     }
   }
 
-  LOG_DEBUG("kevent ", NET_ARG(blocking), ", timeout={", timeout.tv_sec, "s,",
-            timeout.tv_nsec, "ns}");
+  LOG_DEBUG("kevent ",
+            NET_ARG(blocking),
+            ", timeout={",
+            timeout.tv_sec,
+            "s,",
+            timeout.tv_nsec,
+            "ns}");
 
   // Pass nullptr only when blocking indefinitely (no timeout set)
   // Otherwise pass &timeout: either {0, 0} for non-blocking/passed timeout or
   // actual timeout
   const auto* timeout_ptr = (blocking && !current_timeout_) ? nullptr
                                                             : &timeout;
-  const int num_events = kevent(mpx_fd_, update_cache_.data(),
+  const int num_events = kevent(mpx_fd_,
+                                update_cache_.data(),
                                 static_cast<int>(update_cache_.size()),
                                 pollset_.data(),
-                                static_cast<int>(pollset_.size()), timeout_ptr);
+                                static_cast<int>(pollset_.size()),
+                                timeout_ptr);
 
   update_cache_.clear();
   // Check for errors
@@ -202,21 +223,21 @@ std::error_code kqueue_multiplexer::poll_once(bool blocking) {
 void kqueue_multiplexer::handle_events(event_span events) {
   LOG_TRACE();
   LOG_DEBUG("Handling ", events.size(), " I/O events");
-  auto handle_result = [this](manager_base& mgr, manager_result res,
-                              operation op) {
-    LOG_DEBUG(NET_ARG2("res", to_string(res)));
-    switch (res) {
-      case manager_result::done:
-        disable(mgr, op, true);
-        break;
-      case manager_result::error:
-        del(mgr.handle());
-        break;
-      default:
-        // nop
-        break;
-    }
-  };
+  auto handle_result
+    = [this](manager_base& mgr, manager_result res, operation op) {
+        LOG_DEBUG(NET_ARG2("res", to_string(res)));
+        switch (res) {
+          case manager_result::done:
+            disable(mgr, op, true);
+            break;
+          case manager_result::error:
+            del(mgr.handle());
+            break;
+          default:
+            // nop
+            break;
+        }
+      };
 
   for (const auto& event : events) {
     const auto handle = socket{static_cast<net::socket_id>(event.ident)};

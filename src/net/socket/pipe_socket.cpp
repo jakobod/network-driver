@@ -29,14 +29,14 @@ std::expected<pipe_socket_pair, std::error_code> make_pipe() {
 }
 
 ptrdiff_t read(pipe_socket x, util::byte_span buf) {
-  LOG_DEBUG("Reading ", buf.size(), " bytes from pipe with ",
-            NET_ARG2("fd", x.id));
+  LOG_DEBUG(
+    "Reading ", buf.size(), " bytes from pipe with ", NET_ARG2("fd", x.id));
   return ::read(x.id, reinterpret_cast<char*>(buf.data()), buf.size());
 }
 
 ptrdiff_t write(pipe_socket x, util::const_byte_span buf) {
-  LOG_DEBUG("Writing ", buf.size(), " bytes on pipe with ",
-            NET_ARG2("fd", x.id));
+  LOG_DEBUG(
+    "Writing ", buf.size(), " bytes on pipe with ", NET_ARG2("fd", x.id));
   return ::write(x.id, reinterpret_cast<const char*>(buf.data()), buf.size());
 }
 

@@ -100,7 +100,8 @@ public:
   /// @param mpx The multiplexer managing this socket.
   /// @param args Constructor arguments forwarded to NextLayer.
   template <class... Args>
-  datagram_transport(udp_datagram_socket handle, detail::multiplexer_base* mpx,
+  datagram_transport(udp_datagram_socket handle,
+                     detail::multiplexer_base* mpx,
                      Args&&... args)
     : ManagerBase{handle, mpx}, next_layer_{std::forward<Args>(args)...} {
     LOG_DEBUG("Creating datagram_transport with ", NET_ARG2("id", handle.id));
@@ -159,7 +160,9 @@ protected:
       return last_socket_error_is_temporary() ? manager_result::temporary_error
                                               : manager_result::error;
     } else {
-      LOG_DEBUG("Read ", read_res, " bytes from ",
+      LOG_DEBUG("Read ",
+                read_res,
+                " bytes from ",
                 NET_ARG2("socket", manager_base::handle().id));
       const auto consume_result = next_layer_.consume(
         *this,
@@ -180,10 +183,14 @@ protected:
                               write_queue_.end());
       }
       // Only concerns this datagram, the socket is still usable for other peers
-      LOG_WARNING("Dropping datagram to ", to_string(it->ep_), ": ",
+      LOG_WARNING("Dropping datagram to ",
+                  to_string(it->ep_),
+                  ": ",
                   last_socket_error_as_string());
     }
-    LOG_DEBUG("Wrote ", write_res, " bytes to ",
+    LOG_DEBUG("Wrote ",
+              write_res,
+              " bytes to ",
               NET_ARG2("socket", manager_base::handle().id));
     num_enqueued_bytes_ -= it->buf_.size();
     it->buf_.clear();
@@ -271,7 +278,8 @@ public:
       while (it != base::write_queue_.end()) {
         auto& datagram = *it;
         const auto write_res
-          = write(manager_base::handle<udp_datagram_socket>(), datagram.buf_,
+          = write(manager_base::handle<udp_datagram_socket>(),
+                  datagram.buf_,
                   datagram.ep_);
         auto [verdict, new_it] = base::handle_write_result(write_res, it);
         if ((verdict == manager_result::error)
@@ -319,10 +327,14 @@ public:
     }
   }
 
-  manager_result handle_completion(operation op, int res,
-                                   std::uint64_t id) override {
+  manager_result
+  handle_completion(operation op, int res, std::uint64_t id) override {
     LOG_TRACE();
-    LOG_DEBUG("Handling ", NET_ARG(op), " with ", NET_ARG(res), " on ",
+    LOG_DEBUG("Handling ",
+              NET_ARG(op),
+              " with ",
+              NET_ARG(res),
+              " on ",
               NET_ARG2("handle", manager_base::handle().id));
     switch (op) {
       case operation::read: {

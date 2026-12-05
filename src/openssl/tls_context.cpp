@@ -2,7 +2,8 @@
 //  *  @author    Jakob Otto
 //  *  @file      tls_context.cpp
 //  *  @copyright Copyright 2023 Jakob Otto. All rights reserved.
-//  *             This file is part of the network-driver project, released under
+//  *             This file is part of the network-driver project, released
+//  under
 //  *             the GNU GPL3 License.
 //  */
 
@@ -20,7 +21,8 @@
 //   SSL_library_init();
 //   OpenSSL_add_all_algorithms();
 //   SSL_load_error_strings();
-// #if OPENSSL_VERSION_NUMBER >= 0x30000000L && !defined(LIBRESSL_VERSION_NUMBER)
+// #if OPENSSL_VERSION_NUMBER >= 0x30000000L &&
+// !defined(LIBRESSL_VERSION_NUMBER)
 //   // OpenSSL now loads error strings automatically so these functions are not
 //   // needed.
 // #else

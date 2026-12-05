@@ -20,7 +20,8 @@
 namespace {
 
 std::string_view extract_parts(std::vector<std::string_view>& dst,
-                               std::string_view source, auto delim) noexcept {
+                               std::string_view source,
+                               auto delim) noexcept {
   dst = util::split(source, delim);
   const auto remainder = std::move(dst.front());
   dst.erase(dst.begin());
@@ -69,8 +70,8 @@ void uri::parse() {
     remainder.remove_prefix(pos + delimiter.size());
   }
   const auto fragments_remainder = extract_parts(fragments_, remainder, '#');
-  const auto queries_remainder = extract_parts(queries_, fragments_remainder,
-                                               '?');
+  const auto queries_remainder
+    = extract_parts(queries_, fragments_remainder, '?');
   const auto auth = extract_parts(path_, queries_remainder, '/');
 
   // Parse the authority

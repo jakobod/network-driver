@@ -48,7 +48,9 @@ private:
 
 public:
   MOCK_METHOD(void, enable, (detail::manager_base&, operation), (override));
-  MOCK_METHOD(void, disable, (detail::manager_base&, operation, bool),
+  MOCK_METHOD(void,
+              disable,
+              (detail::manager_base&, operation, bool),
               (override));
   MOCK_METHOD(std::error_code, poll_once, (bool), (override));
   MOCK_METHOD(void, handle_error, (std::error_code), (override));
@@ -99,8 +101,8 @@ TEST_F(event_pollset_updater_test, handle_shutdown) {
   EXPECT_CALL(mpx, handle_error).Times(0);
   EXPECT_CALL(mpx, shutdown).Times(1);
 
-  write(*pipe_writer, detail::pollset_opcode::shutdown, nullptr,
-        operation::none);
+  write(
+    *pipe_writer, detail::pollset_opcode::shutdown, nullptr, operation::none);
   EXPECT_EQ(updater->handle_read_event(), manager_result::done);
 }
 
@@ -135,7 +137,9 @@ private:
 
 public:
   MOCK_METHOD(void, enable, (detail::manager_base&, operation), (override));
-  MOCK_METHOD(void, disable, (detail::manager_base&, operation, bool),
+  MOCK_METHOD(void,
+              disable,
+              (detail::manager_base&, operation, bool),
               (override));
   MOCK_METHOD(void, handle_error, (std::error_code), (override));
   MOCK_METHOD(void, shutdown, (), (override));
@@ -190,8 +194,8 @@ TEST_F(uring_pollset_updater_test, handle_shutdown) {
             std::error_code{});
   mpx.set_thread_id(std::this_thread::get_id());
   EXPECT_EQ(updater->enable(operation::read), manager_result::ok);
-  write(*pipe_writer, detail::pollset_opcode::shutdown, nullptr,
-        operation::none);
+  write(
+    *pipe_writer, detail::pollset_opcode::shutdown, nullptr, operation::none);
   EXPECT_EQ(mpx.poll_once(false), std::error_code{});
 }
 

@@ -27,7 +27,8 @@ struct timeout_entry {
   /// @param handle The socket associated with this timeout.
   /// @param when The time point when the timeout expires.
   /// @param id The unique identifier for this timeout.
-  timeout_entry(socket_id handle, std::chrono::steady_clock::time_point when,
+  timeout_entry(socket_id handle,
+                std::chrono::steady_clock::time_point when,
                 timeout_id id)
     : handle_{handle}, when_{when}, id_{id} {
     // nop

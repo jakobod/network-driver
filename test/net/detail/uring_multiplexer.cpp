@@ -51,7 +51,8 @@ struct test_state {
 
 /// Real implementation of socket manager for integration-style tests.
 struct dummy_socket_manager : public detail::uring_manager {
-  dummy_socket_manager(net::socket handle, detail::multiplexer_base* mpx,
+  dummy_socket_manager(net::socket handle,
+                       detail::multiplexer_base* mpx,
                        test_state& state)
     : detail::uring_manager(handle, mpx), state_{state} {
     min_read_size_ = 1024;
@@ -83,8 +84,8 @@ struct dummy_socket_manager : public detail::uring_manager {
   }
 
   /// Handle data from completed uring operations
-  manager_result handle_completion(operation op, int res,
-                                   std::uint64_t) override {
+  manager_result
+  handle_completion(operation op, int res, std::uint64_t) override {
     switch (op) {
       case operation::read:
         return handle_read_completion(res);
@@ -115,7 +116,8 @@ private:
     received_ += res;
     if (received_ >= min_read_size_) {
       if (state_.register_for_writing) {
-        write_buffer_.insert(write_buffer_.end(), read_buffer_.begin(),
+        write_buffer_.insert(write_buffer_.end(),
+                             read_buffer_.begin(),
                              read_buffer_.begin() + res);
         manager_base::mpx<detail::uring_multiplexer>()->submit_write(
           *this, write_buffer_);
@@ -168,7 +170,8 @@ struct uring_multiplexer_test : public testing::Test {
     return sock;
   }
 
-  bool poll_until(const std::function<bool()>& predicate, bool blocking = false,
+  bool poll_until(const std::function<bool()>& predicate,
+                  bool blocking = false,
                   const std::size_t max_num_polls = 10) {
     std::size_t num_polls = 0;
     do {
@@ -261,21 +264,22 @@ TEST_F(uring_multiplexer_test, resetting_timeout) {
   const std::vector<uint64_t> expected_result{0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
   auto sockets = UNPACK_EXPRESSION(make_stream_socket_pair());
   enable_reconfigure_timeouts();
-  auto mgr = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx,
-                                                        state);
+  auto mgr
+    = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx, state);
   mpx.add(mgr, operation::read);
   EXPECT_EQ(mgr->set_timeout_in(10ms), 0);
   ASSERT_TRUE(poll_until(
     [&] { return state.handled_timeouts.size() >= expected_result.size(); },
-    true, 20));
+    true,
+    20));
   EXPECT_EQ(state.handled_timeouts, expected_result);
 }
 
 TEST_F(uring_multiplexer_test, multiple_timeouts) {
   const std::vector<uint64_t> expected_result{0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
   auto sockets = UNPACK_EXPRESSION(make_stream_socket_pair());
-  auto mgr = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx,
-                                                        state);
+  auto mgr
+    = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx, state);
   mpx.add(mgr, operation::read);
   auto duration = 10ms;
   for (size_t i = 0; i < expected_result.size(); ++i) {
@@ -284,14 +288,15 @@ TEST_F(uring_multiplexer_test, multiple_timeouts) {
   }
   ASSERT_TRUE(poll_until(
     [&] { return state.handled_timeouts.size() >= expected_result.size(); },
-    true, 20));
+    true,
+    20));
   EXPECT_EQ(state.handled_timeouts, expected_result);
 }
 
 TEST_F(uring_multiplexer_test, more_submissions_than_ring_entries) {
   auto sockets = UNPACK_EXPRESSION(make_stream_socket_pair());
-  auto mgr = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx,
-                                                        state);
+  auto mgr
+    = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx, state);
   for (int i = 0; i < 100; ++i) {
     ASSERT_TRUE(mpx.submit_poll_read(*mgr).first);
   }
@@ -310,9 +315,9 @@ TEST_F(uring_multiplexer_test, releases_managers_on_destruction) {
     };
     ASSERT_EQ(other.init(std::move(factory), cfg), std::error_code{});
     other.set_thread_id(std::this_thread::get_id());
-    other.add(util::make_intrusive<dummy_socket_manager>(sockets.first, &other,
-                                                         state),
-              operation::read);
+    other.add(
+      util::make_intrusive<dummy_socket_manager>(sockets.first, &other, state),
+      operation::read);
     ASSERT_EQ(other.poll_once(false), std::error_code{});
   }
   // The peer must notice that the connection has been closed

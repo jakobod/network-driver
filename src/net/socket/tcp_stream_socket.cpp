@@ -33,10 +33,12 @@ make_connected_tcp_stream_socket(const ip::v4_endpoint& ep) {
   LOG_DEBUG("Created new socket with ", NET_ARG2("id", sock.id));
   auto guard = make_socket_guard(sock);
   auto servaddr = to_sockaddr_in(ep);
-  LOG_DEBUG("Connecting with ", NET_ARG2("socket", sock.id), " to ",
+  LOG_DEBUG("Connecting with ",
+            NET_ARG2("socket", sock.id),
+            " to ",
             NET_ARG2("endpoint", to_string(ep)));
-  if (::connect(sock.id, reinterpret_cast<sockaddr*>(&servaddr),
-                sizeof(sockaddr_in))
+  if (::connect(
+        sock.id, reinterpret_cast<sockaddr*>(&servaddr), sizeof(sockaddr_in))
       != 0) {
     const std::error_code err{errno, std::system_category()};
     LOG_ERROR("Failed to connect: ", err.message());
@@ -46,10 +48,14 @@ make_connected_tcp_stream_socket(const ip::v4_endpoint& ep) {
 }
 
 bool nodelay(tcp_stream_socket hdl, bool new_value) {
-  LOG_DEBUG("keepalive on ", NET_ARG2("tcp_stream_socket", hdl.id), ", ",
+  LOG_DEBUG("keepalive on ",
+            NET_ARG2("tcp_stream_socket", hdl.id),
+            ", ",
             NET_ARG(new_value));
   int flag = new_value ? 1 : 0;
-  return ((setsockopt(hdl.id, IPPROTO_TCP, TCP_NODELAY,
+  return ((setsockopt(hdl.id,
+                      IPPROTO_TCP,
+                      TCP_NODELAY,
                       reinterpret_cast<const void*>(&flag),
                       static_cast<int>(sizeof(flag))))
           == 0);

@@ -41,29 +41,39 @@ make_udp_datagram_socket(std::uint16_t port) {
   if (!res) {
     return std::unexpected{res.error()};
   }
-  LOG_DEBUG("Bound ", NET_ARG2("socket", sock.id), " to ",
-            NET_ARG2("port", *res));
+  LOG_DEBUG(
+    "Bound ", NET_ARG2("socket", sock.id), " to ", NET_ARG2("port", *res));
   return std::make_pair(guard.release(), *res);
 }
 
-ptrdiff_t write(udp_datagram_socket hdl, util::const_byte_span buf,
-                v4_endpoint ep) {
-  LOG_DEBUG("Writing ", buf.size(), " bytes to udp_datagram_socket with ",
+ptrdiff_t
+write(udp_datagram_socket hdl, util::const_byte_span buf, v4_endpoint ep) {
+  LOG_DEBUG("Writing ",
+            buf.size(),
+            " bytes to udp_datagram_socket with ",
             NET_ARG2("fd", hdl.id));
   const auto dest = to_sockaddr_in(ep);
-  return sendto(hdl.id, reinterpret_cast<const void*>(buf.data()), buf.size(),
-                no_sigpipe_io_flag, reinterpret_cast<const sockaddr*>(&dest),
+  return sendto(hdl.id,
+                reinterpret_cast<const void*>(buf.data()),
+                buf.size(),
+                no_sigpipe_io_flag,
+                reinterpret_cast<const sockaddr*>(&dest),
                 sizeof(sockaddr_in));
 }
 
 udp_read_result read(udp_datagram_socket hdl, util::byte_span buf) {
-  LOG_DEBUG("Reading ", buf.size(), " bytes from udp_datagram_socket with ",
+  LOG_DEBUG("Reading ",
+            buf.size(),
+            " bytes from udp_datagram_socket with ",
             NET_ARG2("fd", hdl.id));
   sockaddr_in source_addr{};
   socklen_t size = sizeof(sockaddr_in);
-  auto res = recvfrom(hdl.id, reinterpret_cast<void*>(buf.data()), buf.size(),
+  auto res = recvfrom(hdl.id,
+                      reinterpret_cast<void*>(buf.data()),
+                      buf.size(),
                       no_sigpipe_io_flag,
-                      reinterpret_cast<sockaddr*>(&source_addr), &size);
+                      reinterpret_cast<sockaddr*>(&source_addr),
+                      &size);
   return std::make_pair(v4_endpoint{source_addr}, res);
 }
 

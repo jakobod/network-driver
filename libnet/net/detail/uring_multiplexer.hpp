@@ -128,7 +128,7 @@ private:
   };
 
   // Multiplexing variables
-  struct io_uring uring_ {}; ///< The io_uring instance
+  struct io_uring uring_{}; ///< The io_uring instance
 
   /// Submissions without a (final) completion by their id
   std::unordered_map<std::uint64_t, submission> submissions_;

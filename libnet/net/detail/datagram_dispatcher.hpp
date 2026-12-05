@@ -95,14 +95,15 @@ public:
   }
 
   bool has_more_data() const noexcept {
-    return std::any_of(layers_.begin(), layers_.end(),
-                       [](const auto& p) { return p.second.has_more_data(); });
+    return std::any_of(layers_.begin(), layers_.end(), [](const auto& p) {
+      return p.second.has_more_data();
+    });
   }
 
   /// @brief Passes the datagram to the application of the sending peer.
   /// A failing application only removes its peer, never the shared socket.
-  manager_result consume(auto& parent, util::const_byte_span data,
-                         net::ip::v4_endpoint ep) {
+  manager_result
+  consume(auto& parent, util::const_byte_span data, net::ip::v4_endpoint ep) {
     parent_wrapper wrapper{parent, *this};
     auto* layer = next_layer(wrapper, ep);
     if (!layer

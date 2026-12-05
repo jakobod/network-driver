@@ -48,8 +48,11 @@ public:
   /// 17=UDP).
   /// @param xs Additional constructor arguments forwarded to the payload layer.
   template <class... Ts>
-  ip(detail::byte_span data, std::string src, std::string dst,
-     uint8_t ip_protocol, Ts&&... xs)
+  ip(detail::byte_span data,
+     std::string src,
+     std::string dst,
+     uint8_t ip_protocol,
+     Ts&&... xs)
     : super(data.subspan(header_length), std::forward<Ts>(xs)...) {
     ip_header_ = reinterpret_cast<::ip*>(data.data());
     ip_header_->ip_hl = 5;

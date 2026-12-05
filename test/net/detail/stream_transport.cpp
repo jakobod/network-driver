@@ -128,8 +128,8 @@ TEST_F(event_stream_transport_test, partial_read) {
   while (received.size() < data.size()) {
     const auto ev_res = test::write_all(
       sockets.second,
-      data.subspan(0, std::min(data.size(),
-                               (dummy_application::min_read_size / 2))));
+      data.subspan(
+        0, std::min(data.size(), (dummy_application::min_read_size / 2))));
     EXPECT_EQ(ev_res, manager_result::done);
     data = data.subspan(dummy_application::min_read_size / 2);
     const auto read_res = mgr.handle_read_event();
@@ -159,8 +159,11 @@ TEST_F(event_stream_transport_test, handle_write_event) {
 TEST_F(event_stream_transport_test, partial_writes) {
   data = {}; // Only the explicitly enqueued data should be sent
   const int send_buffer_size = 4096;
-  ASSERT_EQ(setsockopt(sockets.first.id, SOL_SOCKET, SO_SNDBUF,
-                       &send_buffer_size, sizeof(send_buffer_size)),
+  ASSERT_EQ(setsockopt(sockets.first.id,
+                       SOL_SOCKET,
+                       SO_SNDBUF,
+                       &send_buffer_size,
+                       sizeof(send_buffer_size)),
             0);
   util::byte_buffer expected;
   for (int i = 1; i <= 5; ++i) {
@@ -222,7 +225,8 @@ using uring_stream_transport
 struct uring_stream_transport_test : public testing::Test, public test_data {
   uring_stream_transport_test()
     : sockets{UNPACK_EXPRESSION(make_stream_socket_pair())},
-      mgr{util::make_intrusive<uring_stream_transport>(sockets.first, &mpx,
+      mgr{util::make_intrusive<uring_stream_transport>(sockets.first,
+                                                       &mpx,
                                                        *this)} {
     for (size_t i = 0; i < data_buffer.size(); ++i) {
       data_buffer[i] = static_cast<std::byte>(i & 0xFF);
@@ -258,9 +262,9 @@ TEST_F(uring_stream_transport_test, handles_received_data) {
     const auto size = std::min(data.size(), read_buffer.size());
     std::memcpy(read_buffer.data(), ptr, size);
     data = data.subspan(size);
-    ASSERT_EQ(mgr->handle_completion(operation::read, static_cast<int>(size),
-                                     0),
-              manager_result::ok);
+    ASSERT_EQ(
+      mgr->handle_completion(operation::read, static_cast<int>(size), 0),
+      manager_result::ok);
   }
   // After writing all data, the application should have consumed all data
   EXPECT_TRUE(
@@ -277,9 +281,9 @@ TEST_F(uring_stream_transport_test, partial_reads) {
                                (dummy_application::min_read_size / 2));
     std::memcpy(read_buffer.data(), ptr, size);
     data = data.subspan(size);
-    ASSERT_EQ(mgr->handle_completion(operation::read, static_cast<int>(size),
-                                     0),
-              manager_result::ok);
+    ASSERT_EQ(
+      mgr->handle_completion(operation::read, static_cast<int>(size), 0),
+      manager_result::ok);
   }
   // After writing all data, the application should have consumed all data
   EXPECT_TRUE(
@@ -294,11 +298,13 @@ TEST_F(uring_stream_transport_test, prepares_data_to_write) {
   for (std::size_t i = 0; i < max_retries; ++i) {
     auto& write_queue = mgr->write_queue();
     const auto num_bytes_this_try = std::accumulate(
-      write_queue.begin(), write_queue.end(), std::size_t{0},
+      write_queue.begin(),
+      write_queue.end(),
+      std::size_t{0},
       [](std::size_t sum, const auto& buf) { return sum + buf.size(); });
     received += num_bytes_this_try;
-    const auto res = mgr->handle_completion(operation::write,
-                                            num_bytes_this_try, 0);
+    const auto res
+      = mgr->handle_completion(operation::write, num_bytes_this_try, 0);
     ASSERT_NE(res, manager_result::error);
     ASSERT_NE(res, manager_result::temporary_error);
     if (res == manager_result::done) {

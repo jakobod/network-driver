@@ -18,7 +18,9 @@ using option = util::cli_parser::option;
 
 namespace util {
 
-option::option(std::string id, std::string longform, char shortform,
+option::option(std::string id,
+               std::string longform,
+               char shortform,
                bool has_value)
   : id_{std::move(id)},
     longform_{std::move(longform)},

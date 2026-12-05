@@ -34,8 +34,8 @@ public:
   /// Predefined any address (0.0.0.0)
   static constexpr const octet_array any = util::make_byte_array(0, 0, 0, 0);
   /// Predefined localhost address (127.0.0.1)
-  static constexpr const octet_array localhost = util::make_byte_array(127, 0,
-                                                                       0, 1);
+  static constexpr const octet_array localhost
+    = util::make_byte_array(127, 0, 0, 1);
   /// Predefined local broadcast address (255.255.255.255)
   static constexpr const octet_array local_broadcast
     = util::make_byte_array(255, 255, 255, 255);

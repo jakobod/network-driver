@@ -51,8 +51,8 @@ make_udp_datagram_socket(std::uint16_t port);
 /// @param buf The data to send.
 /// @param ep The destination IPv4 endpoint (address and port).
 /// @return The number of bytes sent, or a negative value on error.
-std::ptrdiff_t write(udp_datagram_socket x, util::const_byte_span buf,
-                     ip::v4_endpoint ep);
+std::ptrdiff_t
+write(udp_datagram_socket x, util::const_byte_span buf, ip::v4_endpoint ep);
 
 /// @brief Receives a UDP datagram from any source.
 /// Returns both the source endpoint and the data received.

@@ -14,8 +14,8 @@
 
 namespace {
 
-std::vector<std::string_view> split_impl(std::string_view str, auto delim,
-                                         std::size_t delim_size) {
+std::vector<std::string_view>
+split_impl(std::string_view str, auto delim, std::size_t delim_size) {
   std::vector<std::string_view> tokens;
   size_t pos = 0;
   while ((pos = str.find(delim)) != std::string::npos) {
@@ -50,7 +50,8 @@ std::string join(std::span<const std::string> strings, const char delim) {
 }
 
 std::string remove(std::string str, char unwanted) {
-  str.erase(std::remove_if(str.begin(), str.end(),
+  str.erase(std::remove_if(str.begin(),
+                           str.end(),
                            [unwanted](const char c) { return c == unwanted; }),
             str.end());
   return str;

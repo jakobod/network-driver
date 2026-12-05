@@ -28,7 +28,8 @@ bool operator!=(const v4_address& lhs, const v4_address& rhs) {
 }
 
 std::string to_string(const v4_address& addr) {
-  return std::format("{}.{}.{}.{}", static_cast<std::uint8_t>(addr.bytes()[0]),
+  return std::format("{}.{}.{}.{}",
+                     static_cast<std::uint8_t>(addr.bytes()[0]),
                      static_cast<std::uint8_t>(addr.bytes()[1]),
                      static_cast<std::uint8_t>(addr.bytes()[2]),
                      static_cast<std::uint8_t>(addr.bytes()[3]));

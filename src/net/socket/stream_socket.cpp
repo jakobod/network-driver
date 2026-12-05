@@ -38,31 +38,42 @@ std::expected<stream_socket_pair, std::error_code> make_stream_socket_pair() {
     LOG_ERROR("Failed to create socket pair: ", err.message());
     return std::unexpected{err};
   }
-  LOG_DEBUG("Created stream_socket_pair with fds=[", sockets[0], ",",
-            sockets[1], "]");
+  LOG_DEBUG(
+    "Created stream_socket_pair with fds=[", sockets[0], ",", sockets[1], "]");
   return std::make_pair(stream_socket{sockets[0]}, stream_socket{sockets[1]});
 }
 
 bool keepalive(stream_socket hdl, bool new_value) {
-  LOG_DEBUG("keepalive on ", NET_ARG2("socket", hdl.id), ", ",
-            NET_ARG(new_value));
+  LOG_DEBUG(
+    "keepalive on ", NET_ARG2("socket", hdl.id), ", ", NET_ARG(new_value));
   int value = new_value ? 1 : 0;
-  auto res = setsockopt(hdl.id, SOL_SOCKET, SO_KEEPALIVE, &value,
+  auto res = setsockopt(hdl.id,
+                        SOL_SOCKET,
+                        SO_KEEPALIVE,
+                        &value,
                         static_cast<unsigned>(sizeof(value)));
   return res == 0;
 }
 
 ptrdiff_t read(stream_socket hdl, util::byte_span buf) {
-  LOG_DEBUG("Reading ", buf.size(), " bytes from stream_socket with ",
+  LOG_DEBUG("Reading ",
+            buf.size(),
+            " bytes from stream_socket with ",
             NET_ARG2("fd", hdl.id));
-  return ::recv(hdl.id, reinterpret_cast<void*>(buf.data()), buf.size(),
+  return ::recv(hdl.id,
+                reinterpret_cast<void*>(buf.data()),
+                buf.size(),
                 no_sigpipe_io_flag);
 }
 
 ptrdiff_t write(stream_socket hdl, util::const_byte_span buf) {
-  LOG_DEBUG("Writing ", buf.size(), " bytes to stream_socket with ",
+  LOG_DEBUG("Writing ",
+            buf.size(),
+            " bytes to stream_socket with ",
             NET_ARG2("fd", hdl.id));
-  return ::send(hdl.id, reinterpret_cast<const void*>(buf.data()), buf.size(),
+  return ::send(hdl.id,
+                reinterpret_cast<const void*>(buf.data()),
+                buf.size(),
                 no_sigpipe_io_flag);
 }
 

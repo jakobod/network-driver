@@ -71,8 +71,8 @@ struct udp_client {
   udp_client() {
     socket = UNPACK_EXPRESSION(make_udp_datagram_socket(0)).first;
     const timeval timeout{.tv_sec = 1, .tv_usec = 0};
-    EXPECT_EQ(setsockopt(socket->id, SOL_SOCKET, SO_RCVTIMEO, &timeout,
-                         sizeof(timeout)),
+    EXPECT_EQ(setsockopt(
+                socket->id, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)),
               0);
   }
 

@@ -152,9 +152,11 @@ std::pair<bool, uint64_t>
 uring_multiplexer::submit_read(uring_manager& mgr,
                                util::byte_span read_buffer) {
   if (auto* sqe = prepare_submission(as_intrusive_ptr(mgr), operation::read)) {
-    io_uring_prep_read(sqe, mgr.handle().id,
+    io_uring_prep_read(sqe,
+                       mgr.handle().id,
                        static_cast<void*>(read_buffer.data()),
-                       read_buffer.size(), 0);
+                       read_buffer.size(),
+                       0);
     return {true, current_submission_id_++};
   }
   return {false, 0};
@@ -164,9 +166,11 @@ std::pair<bool, uint64_t>
 uring_multiplexer::submit_write(uring_manager& mgr,
                                 util::byte_span write_buffer) {
   if (auto* sqe = prepare_submission(as_intrusive_ptr(mgr), operation::write)) {
-    io_uring_prep_write(sqe, mgr.handle().id,
+    io_uring_prep_write(sqe,
+                        mgr.handle().id,
                         static_cast<void*>(write_buffer.data()),
-                        write_buffer.size(), 0);
+                        write_buffer.size(),
+                        0);
     return {true, current_submission_id_++};
   }
   return {false, 0};
@@ -176,8 +180,8 @@ std::pair<bool, uint64_t>
 uring_multiplexer::submit_readv(uring_manager& mgr,
                                 std::span<iovec> read_vecs) {
   if (auto* sqe = prepare_submission(as_intrusive_ptr(mgr), operation::read)) {
-    io_uring_prep_readv(sqe, mgr.handle().id, read_vecs.data(),
-                        read_vecs.size(), 0);
+    io_uring_prep_readv(
+      sqe, mgr.handle().id, read_vecs.data(), read_vecs.size(), 0);
     return {true, current_submission_id_++};
   }
   return {false, 0};
@@ -187,8 +191,8 @@ std::pair<bool, uint64_t>
 uring_multiplexer::submit_writev(uring_manager& mgr,
                                  std::span<iovec> write_vecs) {
   if (auto* sqe = prepare_submission(as_intrusive_ptr(mgr), operation::write)) {
-    io_uring_prep_writev(sqe, mgr.handle().id, write_vecs.data(),
-                         write_vecs.size(), 0);
+    io_uring_prep_writev(
+      sqe, mgr.handle().id, write_vecs.data(), write_vecs.size(), 0);
     return {true, current_submission_id_++};
   }
   return {false, 0};
@@ -222,8 +226,10 @@ uring_multiplexer::submit_sendmsg(uring_manager& mgr, msghdr& write_msghdr) {
 void uring_multiplexer::add(manager_base_ptr mgr, operation initial) {
   LOG_TRACE();
   if (is_multiplexer_thread()) {
-    LOG_DEBUG("Adding socket_manager with ", NET_ARG2("id", mgr->handle().id),
-              " for ", NET_ARG(initial));
+    LOG_DEBUG("Adding socket_manager with ",
+              NET_ARG2("id", mgr->handle().id),
+              " for ",
+              NET_ARG(initial));
     auto& added_mgr = multiplexer_base::add(std::move(mgr));
     if (auto err = added_mgr->init(cfg())) {
       handle_error(err);
@@ -231,16 +237,21 @@ void uring_multiplexer::add(manager_base_ptr mgr, operation initial) {
     enable(*added_mgr, initial);
   } else {
     LOG_DEBUG("Requesting to add socket_manager with ",
-              NET_ARG2("id", mgr->handle().id), " for ", NET_ARG(initial));
+              NET_ARG2("id", mgr->handle().id),
+              " for ",
+              NET_ARG(initial));
     write_to_pipe(pollset_opcode::add, mgr.release(), initial);
   }
 }
 
 void uring_multiplexer::enable(manager_base& mgr, operation op) {
   LOG_TRACE();
-  LOG_DEBUG("Enabling mgr with ", NET_ARG2("id", mgr.handle().id),
-            " registered for ", NET_ARG2("mask", to_string(mgr.mask())),
-            " for ", NET_ARG2("new_event", to_string(op)));
+  LOG_DEBUG("Enabling mgr with ",
+            NET_ARG2("id", mgr.handle().id),
+            " registered for ",
+            NET_ARG2("mask", to_string(mgr.mask())),
+            " for ",
+            NET_ARG2("new_event", to_string(op)));
   auto& uring_mgr = static_cast<uring_manager&>(mgr);
   if (!uring_mgr.mask_add(op)) {
     return;
@@ -253,9 +264,12 @@ void uring_multiplexer::enable(manager_base& mgr, operation op) {
 
 void uring_multiplexer::disable(manager_base& mgr, operation op, bool remove) {
   LOG_TRACE();
-  LOG_DEBUG("Disabling mgr with ", NET_ARG2("id", mgr.handle().id),
-            " registered for ", NET_ARG2("mask", to_string(mgr.mask())),
-            " for ", NET_ARG2("event", to_string(op)));
+  LOG_DEBUG("Disabling mgr with ",
+            NET_ARG2("id", mgr.handle().id),
+            " registered for ",
+            NET_ARG2("mask", to_string(mgr.mask())),
+            " for ",
+            NET_ARG2("event", to_string(op)));
   if (!mgr.mask_del(op)) {
     return;
   }
@@ -328,8 +342,12 @@ void uring_multiplexer::handle_events() {
       submissions_.erase(it);
     }
 
-    LOG_DEBUG("Handling CQE for fd=", mgr->handle().id, " op=", to_string(op),
-              " res=", cqe->res);
+    LOG_DEBUG("Handling CQE for fd=",
+              mgr->handle().id,
+              " op=",
+              to_string(op),
+              " res=",
+              cqe->res);
 
     // io_uring does not set errno, which is used for classifying the errors
     if (cqe->res < 0) {

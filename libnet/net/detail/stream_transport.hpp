@@ -50,7 +50,8 @@ public:
   /// @param mpx The multiplexer managing this socket.
   /// @param xs Constructor arguments forwarded to NextLayer.
   template <class... Ts>
-  stream_transport_base(stream_socket handle, detail::multiplexer_base* mpx,
+  stream_transport_base(stream_socket handle,
+                        detail::multiplexer_base* mpx,
                         Ts&&... xs)
     : ManagerBase{handle, mpx}, next_layer_(std::forward<Ts>(xs)...) {
     LOG_DEBUG("Creating stream_transport with ", NET_ARG2("id", handle.id));
@@ -82,8 +83,10 @@ public:
 
   void configure_next_read(receive_policy policy) noexcept override {
     LOG_DEBUG("Configuring next read on ",
-              NET_ARG2("socket", manager_base::handle().id), ": ",
-              NET_ARG(min_read_size_), ", ",
+              NET_ARG2("socket", manager_base::handle().id),
+              ": ",
+              NET_ARG(min_read_size_),
+              ", ",
               NET_ARG2("max_read_size_", policy.max_size));
     received_ = 0;
     min_read_size_ = policy.min_size;
@@ -117,7 +120,9 @@ protected:
     } else if (read_res == 0) {
       return manager_result::done; // Disconnect
     } else {
-      LOG_DEBUG("Read ", read_res, " bytes from ",
+      LOG_DEBUG("Read ",
+                read_res,
+                " bytes from ",
                 NET_ARG2("socket", manager_base::handle().id));
       received_ += read_res;
       if (received_ >= min_read_size_) {
@@ -140,7 +145,9 @@ protected:
         return manager_result::error;
       }
     }
-    LOG_DEBUG("Wrote ", write_res, " bytes to ",
+    LOG_DEBUG("Wrote ",
+              write_res,
+              " bytes to ",
               NET_ARG2("socket", manager_base::handle().id));
     remove_written_data_from_queue(write_res);
     return manager_result::ok;
@@ -312,10 +319,14 @@ public:
     }
   }
 
-  manager_result handle_completion(operation op, int res,
-                                   std::uint64_t) override {
+  manager_result
+  handle_completion(operation op, int res, std::uint64_t) override {
     LOG_TRACE();
-    LOG_DEBUG("Handling ", NET_ARG(op), " with ", NET_ARG(res), " on ",
+    LOG_DEBUG("Handling ",
+              NET_ARG(op),
+              " with ",
+              NET_ARG(res),
+              " on ",
               NET_ARG2("handle", manager_base::handle().id));
     switch (op) {
       case operation::read: {

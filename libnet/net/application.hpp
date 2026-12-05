@@ -24,7 +24,9 @@ namespace net {
 /// @tparam Parent The layer below the application, i.e., the type that is
 /// passed as `parent` to the member functions.
 template <class App, class Parent>
-concept application = requires(App& app, const App& const_app, Parent& parent,
+concept application = requires(App& app,
+                               const App& const_app,
+                               Parent& parent,
                                const util::config& cfg,
                                util::const_byte_span data,
                                std::uint64_t timeout_id) {

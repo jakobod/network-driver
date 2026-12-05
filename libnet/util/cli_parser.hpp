@@ -36,7 +36,9 @@ public:
     /// @param longform The long form of the option (e.g., "verbose").
     /// @param shortform The short form of the option (e.g., 'v').
     /// @param has_value Whether this option expects a value argument.
-    option(std::string id, std::string longform, char shortform,
+    option(std::string id,
+           std::string longform,
+           char shortform,
            bool has_value);
 
     /// @brief Unique identifier for this option.
@@ -162,7 +164,8 @@ public:
   /// @param pos The index of the argument (default: 0 for first value).
   /// @return The result of applying conv to the argument value.
   template <class ConversionFunc>
-  auto option_value(const std::string& id, ConversionFunc conv,
+  auto option_value(const std::string& id,
+                    ConversionFunc conv,
                     std::size_t pos = 0) const {
     return conv(parsed_.at(id).at(pos));
   }

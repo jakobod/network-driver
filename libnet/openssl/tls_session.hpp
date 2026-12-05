@@ -2,7 +2,8 @@
 //  *  @author    Jakob Otto
 //  *  @file      tls_session.hpp
 //  *  @copyright Copyright 2023 Jakob Otto. All rights reserved.
-//  *             This file is part of the network-driver project, released under
+//  *             This file is part of the network-driver project, released
+//  under
 //  *             the GNU GPL3 License.
 //  */
 
@@ -35,7 +36,8 @@
 //   /// Callback type for on_data callback
 //   using on_data_callback_type = std::function<void(util::const_byte_span)>;
 
-//   // -- Constructors/Destructors/initialization --------------------------------
+//   // -- Constructors/Destructors/initialization
+//   --------------------------------
 
 //   /// Constructs a TLS server session
 //   tls_session(tls_context& ctx, util::byte_buffer& write_buffer,
@@ -47,7 +49,8 @@
 //   /// Initializes a TLS session object
 //   [[nodiscard]] std::error_code init();
 
-//   // -- member access ----------------------------------------------------------
+//   // -- member access
+//   ----------------------------------------------------------
 
 //   /// Checks wether data is left for writing
 //   bool has_more_data() {
@@ -59,7 +62,8 @@
 //     return SSL_is_init_finished(ssl_);
 //   }
 
-//   // -- interface functions ----------------------------------------------------
+//   // -- interface functions
+//   ----------------------------------------------------
 
 //   /// Takes encrypted bytes from `bytes` and passes them to SSL. Possibly
 //   /// decrypted data is passed to the on_data callback.

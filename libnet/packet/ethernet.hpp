@@ -50,7 +50,9 @@ public:
   /// network).
   /// @param xs Additional constructor arguments forwarded to the payload layer.
   template <class... Ts>
-  ethernet(net::mac_address src, net::mac_address dst, uint16_t type,
+  ethernet(net::mac_address src,
+           net::mac_address dst,
+           uint16_t type,
            Ts&&... xs)
     : super({data_.data() + header_length, data_.size() - header_length},
             std::forward<Ts>(xs)...),

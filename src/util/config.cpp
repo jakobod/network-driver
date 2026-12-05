@@ -54,12 +54,15 @@ bool is_integer(std::string_view value) {
   if (value.empty() || (std::count(value.begin(), value.end(), '.') != 0)) {
     return false;
   }
-  return std::all_of(value.begin(), value.end(),
-                     [](const char c) { return ((c >= '0') && (c <= '9')); });
+  return std::all_of(value.begin(), value.end(), [](const char c) {
+    return ((c >= '0') && (c <= '9'));
+  });
 }
 
 template <class T>
-void add_entry(std::string key, std::string_view value, const std::string& line,
+void add_entry(std::string key,
+               std::string_view value,
+               const std::string& line,
                dictionary& dict) {
   T t;
   if (util::parse(value, t)) {
@@ -74,7 +77,8 @@ void add_entry(std::string key, std::string_view value, const std::string& line,
 /// @param prefix  The current prefix of the option
 /// @param line  The line to parse
 /// @param dict  The dictionary to add the parsed entry to
-void parse_line(const std::string& prefix, const std::string& line,
+void parse_line(const std::string& prefix,
+                const std::string& line,
                 dictionary& dict) {
   const auto parts = util::split(line, '=');
   if ((parts.size() != 2) || parts.front().empty() || parts.back().empty()) {

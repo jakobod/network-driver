@@ -51,11 +51,13 @@ void shutdown(socket hdl, operation how) {
 }
 
 std::error_code bind(socket hdl, ip::v4_endpoint ep) {
-  LOG_DEBUG("binding ", NET_ARG2("socket", hdl.id), " to ",
+  LOG_DEBUG("binding ",
+            NET_ARG2("socket", hdl.id),
+            " to ",
             NET_ARG2("endpoint", to_string(ep)));
   const auto sin = ip::to_sockaddr_in(ep);
-  if (::bind(hdl.id, reinterpret_cast<const sockaddr*>(&sin),
-             sizeof(sockaddr_in))
+  if (::bind(
+        hdl.id, reinterpret_cast<const sockaddr*>(&sin), sizeof(sockaddr_in))
       != 0) {
     const std::error_code err{errno, std::system_category()};
     LOG_ERROR("Failed to bind socket: ", err.message());
@@ -82,8 +84,8 @@ std::string last_socket_error_as_string() {
 }
 
 bool nonblocking(socket hdl, bool new_value) {
-  LOG_DEBUG("nonblocking on ", NET_ARG2("socket", hdl.id), ", ",
-            NET_ARG(new_value));
+  LOG_DEBUG(
+    "nonblocking on ", NET_ARG2("socket", hdl.id), ", ", NET_ARG(new_value));
   auto flags = fcntl(hdl.id, F_GETFL, 0);
   if (flags == -1) {
     return false;
@@ -104,10 +106,12 @@ std::expected<uint16_t, std::error_code> port_of(socket x) {
 }
 
 bool reuseaddr(socket sock, bool new_value) {
-  LOG_DEBUG("reuseaddr on ", NET_ARG2("socket", sock.id), ", ",
-            NET_ARG(new_value));
+  LOG_DEBUG(
+    "reuseaddr on ", NET_ARG2("socket", sock.id), ", ", NET_ARG(new_value));
   int on = new_value ? 1 : 0;
-  const auto res = setsockopt(sock.id, SOL_SOCKET, SO_REUSEADDR,
+  const auto res = setsockopt(sock.id,
+                              SOL_SOCKET,
+                              SO_REUSEADDR,
                               reinterpret_cast<const void*>(&on),
                               static_cast<unsigned>(sizeof(on)));
   return res == 0;

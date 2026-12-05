@@ -212,7 +212,8 @@ private:
     // Pass all queued plain bytes to SSL for encryption
     while (!encrypt_buf_.empty()) {
       auto write_res
-        = SSL_write(ssl_, reinterpret_cast<const void*>(encrypt_buf_.data()),
+        = SSL_write(ssl_,
+                    reinterpret_cast<const void*>(encrypt_buf_.data()),
                     static_cast<int>(encrypt_buf_.size()));
       if (write_res > 0) {
         encrypt_buf_.erase(encrypt_buf_.begin(),

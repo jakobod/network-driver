@@ -69,8 +69,8 @@ public:
 
   bool has_more_data() const noexcept { return next_layer_.has_more_data(); }
 
-  manager_result consume(auto& parent, util::const_byte_span data,
-                         net::ip::v4_endpoint ep) {
+  manager_result
+  consume(auto& parent, util::const_byte_span data, net::ip::v4_endpoint ep) {
     if (ep_ != ep) {
       return manager_result::error;
     }

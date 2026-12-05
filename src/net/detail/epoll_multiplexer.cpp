@@ -71,7 +71,9 @@ using std::chrono::time_point_cast;
 void epoll_multiplexer::add(manager_base_ptr mgr, operation initial) {
   if (!is_multiplexer_thread()) {
     LOG_DEBUG("Requesting to add socket_manager with ",
-              NET_ARG2("id", mgr->handle().id), " for ", NET_ARG(initial));
+              NET_ARG2("id", mgr->handle().id),
+              " for ",
+              NET_ARG(initial));
     write_to_pipe(pollset_opcode::add, mgr.release(), initial);
     return;
   }
@@ -152,8 +154,8 @@ std::error_code epoll_multiplexer::poll_once(bool blocking) {
   }
 
   // Poll for events on the reqistered sockets
-  auto num_events = epoll_wait(mpx_fd_, pollset_.data(),
-                               static_cast<int>(pollset_.size()), timeout);
+  auto num_events = epoll_wait(
+    mpx_fd_, pollset_.data(), static_cast<int>(pollset_.size()), timeout);
   // Check for errors
   if (num_events < 0) {
     if (errno == EINTR) {
@@ -170,8 +172,8 @@ std::error_code epoll_multiplexer::poll_once(bool blocking) {
 }
 
 void epoll_multiplexer::handle_events(event_span events) {
-  auto handle_result = [&](manager_base& mgr, manager_result res,
-                           operation op) -> bool {
+  auto handle_result
+    = [&](manager_base& mgr, manager_result res, operation op) -> bool {
     if (res == manager_result::done) {
       disable(mgr, op, true);
     } else if (res == manager_result::error) {
@@ -184,7 +186,9 @@ void epoll_multiplexer::handle_events(event_span events) {
   for (auto& event : events) {
     const auto has_io = ((event.events & (EPOLLIN | EPOLLOUT)) != 0);
     if (!has_io && ((event.events & (EPOLLHUP | EPOLLERR)) != 0)) {
-      LOG_ERROR("epoll_wait failed on socket = ", event.data.fd, ": ",
+      LOG_ERROR("epoll_wait failed on socket = ",
+                event.data.fd,
+                ": ",
                 last_socket_error_as_string());
       del(socket{event.data.fd});
       continue;

@@ -89,7 +89,9 @@ struct dummy_multiplexer : public multiplexer {
 template <class NextLayer>
 struct dummy_transport : transport {
   template <class... Ts>
-  dummy_transport(net::socket handle, multiplexer* mpx, transport_vars& vars,
+  dummy_transport(net::socket handle,
+                  multiplexer* mpx,
+                  transport_vars& vars,
                   Ts&&... xs)
     : transport(handle, mpx),
       next_layer_(*this, std::forward<Ts>(xs)...),
@@ -245,17 +247,25 @@ void handle_handshake(Stack& client, Stack& server) {
 
 TEST_F(tls_test, init) {
   const bool is_client = true;
-  stack_type stack{sockets.first, &mpx,      transport_vars_,
-                   ctx,           is_client, client_application_vars_};
+  stack_type stack{sockets.first,
+                   &mpx,
+                   transport_vars_,
+                   ctx,
+                   is_client,
+                   client_application_vars_};
   EXPECT_NO_ERROR(stack.init(util::config{}));
   EXPECT_TRUE(client_application_vars_.initialized);
   EXPECT_EQ(transport_vars_.configured_policy, receive_policy::up_to(2048));
 }
 
 TEST_F(tls_test, roundtrip) {
-  stack_type client{sockets.first, &mpx, transport_vars_,
-                    ctx,           true, client_application_vars_};
-  stack_type server{sockets.second,          &mpx, transport_vars_, ctx, false,
+  stack_type client{
+    sockets.first, &mpx, transport_vars_, ctx, true, client_application_vars_};
+  stack_type server{sockets.second,
+                    &mpx,
+                    transport_vars_,
+                    ctx,
+                    false,
                     server_application_vars_};
   // Initialize them
   EXPECT_NO_ERROR(client.init(util::config{}));
@@ -272,6 +282,6 @@ TEST_F(tls_test, roundtrip) {
   transmit_between(client, server);
   EXPECT_TRUE(client_application_vars_.produce_called);
   ASSERT_EQ(data.size(), server_application_vars_.received.size());
-  EXPECT_TRUE(std::equal(data.begin(), data.end(),
-                         server_application_vars_.received.begin()));
+  EXPECT_TRUE(std::equal(
+    data.begin(), data.end(), server_application_vars_.received.begin()));
 }
