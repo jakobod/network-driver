@@ -8,18 +8,17 @@
 
 #include "net/multiplexer.hpp"
 
-#include "util/error_or.hpp"
 #include "util/logger.hpp"
 
 namespace net {
 
-util::error_or<multiplexer_ptr>
+std::expected<multiplexer_ptr, std::error_code>
 make_multiplexer(multiplexer::manager_factory factory,
                  const util::config& cfg) {
   LOG_TRACE();
   auto mpx = std::make_shared<multiplexer>();
   if (auto err = mpx->init(std::move(factory), cfg)) {
-    return err;
+    return std::unexpected{err};
   }
   return mpx;
 }

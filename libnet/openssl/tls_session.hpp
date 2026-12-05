@@ -2,7 +2,8 @@
 //  *  @author    Jakob Otto
 //  *  @file      tls_session.hpp
 //  *  @copyright Copyright 2023 Jakob Otto. All rights reserved.
-//  *             This file is part of the network-driver project, released under
+//  *             This file is part of the network-driver project, released
+//  under
 //  *             the GNU GPL3 License.
 //  */
 
@@ -13,7 +14,6 @@
 // #include "util/byte_array.hpp"
 // #include "util/byte_buffer.hpp"
 // #include "util/byte_span.hpp"
-// #include "util/error.hpp"
 
 // #include <openssl/ssl.h>
 
@@ -36,7 +36,8 @@
 //   /// Callback type for on_data callback
 //   using on_data_callback_type = std::function<void(util::const_byte_span)>;
 
-//   // -- Constructors/Destructors/initialization --------------------------------
+//   // -- Constructors/Destructors/initialization
+//   --------------------------------
 
 //   /// Constructs a TLS server session
 //   tls_session(tls_context& ctx, util::byte_buffer& write_buffer,
@@ -46,9 +47,10 @@
 //   ~tls_session();
 
 //   /// Initializes a TLS session object
-//   util::error init();
+//   [[nodiscard]] std::error_code init();
 
-//   // -- member access ----------------------------------------------------------
+//   // -- member access
+//   ----------------------------------------------------------
 
 //   /// Checks wether data is left for writing
 //   bool has_more_data() {
@@ -60,25 +62,26 @@
 //     return SSL_is_init_finished(ssl_);
 //   }
 
-//   // -- interface functions ----------------------------------------------------
+//   // -- interface functions
+//   ----------------------------------------------------
 
 //   /// Takes encrypted bytes from `bytes` and passes them to SSL. Possibly
 //   /// decrypted data is passed to the on_data callback.
-//   util::error consume(util::const_byte_span bytes);
+//   [[nodiscard]] std::error_code consume(util::const_byte_span bytes);
 
 //   /// Takes plain bytes from `bytes` and passes them to SSL to be encrypted.
 //   /// Resulting encrypted bytes are copied to `encrypted_data_`.
-//   util::error encrypt(util::const_byte_span bytes);
+//   [[nodiscard]] std::error_code encrypt(util::const_byte_span bytes);
 
 //   util::byte_buffer& write_buffer() {
 //     return write_buf_;
 //   }
 
 // private:
-//   util::error read_from_ssl();
+//   [[nodiscard]] std::error_code read_from_ssl();
 
 //   /// Handles the ssl-handshake.
-//   util::error handle_handshake();
+//   [[nodiscard]] std::error_code handle_handshake();
 
 //   /// Queues plain bytes from `bytes` to be encrypted.
 //   void queue_encrypted_bytes(util::const_byte_span bytes);

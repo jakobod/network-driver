@@ -8,11 +8,13 @@
 
 #include "net/ip/v4_address.hpp"
 
-#include "util/error.hpp"
-#include "util/error_or.hpp"
+#include "net/error.hpp"
+
 #include "util/format.hpp"
+#include "util/logger.hpp"
 
 #include <charconv>
+#include <format>
 #include <string_view>
 
 namespace net::ip {
@@ -26,19 +28,19 @@ bool operator!=(const v4_address& lhs, const v4_address& rhs) {
 }
 
 std::string to_string(const v4_address& addr) {
-  return util::format("{0}.{1}.{2}.{3}",
-                      static_cast<std::uint8_t>(addr.bytes()[0]),
-                      static_cast<std::uint8_t>(addr.bytes()[1]),
-                      static_cast<std::uint8_t>(addr.bytes()[2]),
-                      static_cast<std::uint8_t>(addr.bytes()[3]));
+  return std::format("{}.{}.{}.{}",
+                     static_cast<std::uint8_t>(addr.bytes()[0]),
+                     static_cast<std::uint8_t>(addr.bytes()[1]),
+                     static_cast<std::uint8_t>(addr.bytes()[2]),
+                     static_cast<std::uint8_t>(addr.bytes()[3]));
 }
 
-util::error_or<v4_address> parse_v4_address(std::string_view str) noexcept {
+std::expected<v4_address, std::error_code>
+parse_v4_address(std::string_view str) noexcept {
   v4_address::octet_array bytes;
   const auto parts = util::split(str, '.');
   if (parts.size() != bytes.size()) {
-    return util::error{util::error_code::parser_error,
-                       "Parsing to v4_address failed: needs exactly 4 octets"};
+    return std::unexpected{error::invalid_octet_count};
   }
   auto it = bytes.begin();
   for (const auto& part : parts) {
@@ -46,10 +48,8 @@ util::error_or<v4_address> parse_v4_address(std::string_view str) noexcept {
     if (util::parse(part, value)) {
       *it++ = std::byte{value};
     } else {
-      return util::error{
-        util::error_code::parser_error,
-        "Parsing to v4_address failed: failed to parse octet \'"
-          + std::string{part} + "\'"};
+      LOG_ERROR("Failed to parse octet '", part, "'");
+      return std::unexpected{error::invalid_octet};
     }
   }
   return v4_address{bytes};

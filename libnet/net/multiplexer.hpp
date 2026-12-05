@@ -16,6 +16,9 @@
 #  define LIB_NET_EPOLL
 #elif defined(__APPLE__)
 #  include "net/detail/kqueue_multiplexer.hpp"
+
+#  include <expected>
+#  include <system_error>
 #  define LIB_NET_KQUEUE
 #endif
 
@@ -36,7 +39,7 @@ using multiplexer_ptr = std::shared_ptr<multiplexer>;
 /// @param factory A manager factory function that creates socket managers.
 /// @param cfg The configuration settings for the multiplexer.
 /// @return Either a shared pointer to the created multiplexer or an error.
-util::error_or<multiplexer_ptr>
+[[nodiscard]] std::expected<multiplexer_ptr, std::error_code>
 make_multiplexer(multiplexer::manager_factory factory, const util::config& cfg);
 
 } // namespace net

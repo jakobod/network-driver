@@ -14,6 +14,8 @@
 #include "util/fwd.hpp"
 
 #include <cstddef>
+#include <expected>
+#include <system_error>
 #include <utility>
 
 namespace net {
@@ -32,7 +34,7 @@ using datagram_socket_pair = std::pair<datagram_socket, datagram_socket>;
 /// Creates two UDP sockets that are connected to each other for bidirectional
 /// datagram communication.
 /// @return A pair of connected datagram sockets or an error if creation failed.
-[[nodiscard]] util::error_or<datagram_socket_pair>
+[[nodiscard]] std::expected<datagram_socket_pair, std::error_code>
 make_connected_datagram_socket_pair();
 
 /// @brief Receives a packet from a datagram socket. Reads a single datagram

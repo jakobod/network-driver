@@ -13,7 +13,6 @@
 #include "net/manager_result.hpp"
 
 #include "util/assert.hpp"
-#include "util/error.hpp"
 #include "util/logger.hpp"
 
 namespace net::detail {
@@ -24,8 +23,8 @@ manager_base::manager_base(socket handle, multiplexer_base* mpx)
 }
 
 /// Initializes a manager_base
-util::error manager_base::init(const util::config&) {
-  return util::none;
+std::error_code manager_base::init(const util::config&) {
+  return {};
 }
 
 manager_base::~manager_base() {
@@ -83,8 +82,8 @@ manager_result manager_base::handle_timeout(uint64_t) {
   return manager_result::error;
 }
 
-void manager_base::handle_error(util::error err) const {
-  mpx()->handle_error(std::move(err));
+void manager_base::handle_error(std::error_code err) const {
+  mpx()->handle_error(err);
 }
 
 } // namespace net::detail

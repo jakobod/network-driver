@@ -23,10 +23,9 @@
 #include "net/socket/tcp_accept_socket.hpp"
 #include "net/socket/tcp_stream_socket.hpp"
 
-#include "util/error.hpp"
-#include "util/error_or.hpp"
-
 #include "net_test.hpp"
+
+#include <system_error>
 
 using namespace net;
 using namespace net::ip;
@@ -42,10 +41,12 @@ private:
 
 public:
   MOCK_METHOD(void, enable, (detail::manager_base&, operation), (override));
-  MOCK_METHOD(void, disable, (detail::manager_base&, operation, bool),
+  MOCK_METHOD(void,
+              disable,
+              (detail::manager_base&, operation, bool),
               (override));
-  MOCK_METHOD(util::error, poll_once, (bool), (override));
-  MOCK_METHOD(void, handle_error, (util::error), (override));
+  MOCK_METHOD(std::error_code, poll_once, (bool), (override));
+  MOCK_METHOD(void, handle_error, (std::error_code), (override));
   MOCK_METHOD(void, shutdown, (), (override));
 };
 
@@ -63,7 +64,8 @@ TEST(event_handler_acceptor_test, handle_read_event) {
     return util::make_intrusive<detail::event_handler>(handle, &mpx);
   };
 
-  detail::event_handler_acceptor acceptor{accept_socket, &mpx,
+  detail::event_handler_acceptor acceptor{accept_socket,
+                                          &mpx,
                                           std::move(factory)};
   net::socket_guard sock{
     UNPACK_EXPRESSION(net::make_connected_tcp_stream_socket(
@@ -82,14 +84,17 @@ public:
   using detail::uring_manager::uring_manager;
 
   MOCK_METHOD(manager_result, enable, (operation), (override));
-  MOCK_METHOD(manager_result, handle_completion,
-              (operation, int, std::uint64_t), (override));
+  MOCK_METHOD(manager_result,
+              handle_completion,
+              (operation, int, std::uint64_t),
+              (override));
 };
 
 TEST(uring_acceptor_test, handle_completion_rejects_invalid_operations) {
   multiplexer_mock mpx;
   EXPECT_CALL(mpx, add(testing::NotNull(), operation::read)).Times(0);
-  detail::uring_acceptor acceptor{tcp_accept_socket{invalid_socket_id}, &mpx,
+  detail::uring_acceptor acceptor{tcp_accept_socket{invalid_socket_id},
+                                  &mpx,
                                   [](net::socket) -> detail::manager_base_ptr {
                                     return nullptr;
                                   }};
@@ -108,7 +113,8 @@ TEST(uring_acceptor_test, handle_completion_rejects_invalid_operations) {
 TEST(uring_acceptor_test, handle_completion_handles_error) {
   multiplexer_mock mpx;
   EXPECT_CALL(mpx, add(testing::NotNull(), operation::read)).Times(0);
-  detail::uring_acceptor acceptor{tcp_accept_socket{invalid_socket_id}, &mpx,
+  detail::uring_acceptor acceptor{tcp_accept_socket{invalid_socket_id},
+                                  &mpx,
                                   [](net::socket) -> detail::manager_base_ptr {
                                     return nullptr;
                                   }};

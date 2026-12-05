@@ -11,6 +11,7 @@
 #include "net/ip/v4_address.hpp"
 #include "net/ip/v4_endpoint.hpp"
 
+#include "net/error.hpp"
 #include "net/manager_result.hpp"
 #include "net/multiplexer.hpp"
 #include "net/socket/stream_socket.hpp"
@@ -19,12 +20,11 @@
 #include "net/socket_manager_factory.hpp"
 
 #include "util/config.hpp"
-#include "util/error.hpp"
-#include "util/error_or.hpp"
 #include "util/intrusive_ptr.hpp"
 
 #include <chrono>
 #include <memory>
+#include <system_error>
 #include <thread>
 #include <tuple>
 
@@ -44,7 +44,8 @@ struct test_state {
 };
 
 struct dummy_socket_manager : public detail::event_handler {
-  dummy_socket_manager(net::socket handle, detail::multiplexer_base* mpx,
+  dummy_socket_manager(net::socket handle,
+                       detail::multiplexer_base* mpx,
                        test_state& state)
     : detail::event_handler(handle, mpx), state_{state} {
     // nop
@@ -86,7 +87,7 @@ struct multiplexer_test : public testing::Test {
     auto factory = [this](net::socket handle, detail::multiplexer_base* mpx) {
       return util::make_intrusive<dummy_socket_manager>(handle, mpx, state);
     };
-    EXPECT_EQ(mpx.init(std::move(factory), util::config{}), util::none);
+    EXPECT_EQ(mpx.init(std::move(factory), util::config{}), std::error_code{});
     mpx.set_thread_id(std::this_thread::get_id());
     default_num_socket_managers = mpx.num_socket_managers();
   }
@@ -98,11 +99,12 @@ struct multiplexer_test : public testing::Test {
     return sock;
   }
 
-  bool poll_until(const std::function<bool()>& predicate, bool blocking = false,
+  bool poll_until(const std::function<bool()>& predicate,
+                  bool blocking = false,
                   const std::size_t max_num_polls = 10) {
     std::size_t num_polls = 0;
     do {
-      EXPECT_EQ(mpx.poll_once(blocking), util::none);
+      EXPECT_EQ(mpx.poll_once(blocking), std::error_code{});
     } while (!predicate() && (num_polls++ < max_num_polls));
     return predicate();
   }
@@ -208,21 +210,22 @@ TEST_F(multiplexer_test, chained_timeouts) {
   const std::vector<uint64_t> expected_result{0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
   auto sockets = UNPACK_EXPRESSION(make_stream_socket_pair());
   enable_reconfigure_timeouts();
-  auto mgr = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx,
-                                                        state);
+  auto mgr
+    = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx, state);
   mpx.add(mgr, operation::read);
   EXPECT_EQ(mgr->set_timeout_in(1ms), 0);
   ASSERT_TRUE(poll_until(
     [&] { return state.handled_timeouts.size() >= expected_result.size(); },
-    true, 20));
+    true,
+    20));
   EXPECT_EQ(state.handled_timeouts, expected_result);
 }
 
 TEST_F(multiplexer_test, multiple_timeouts_at_once) {
   const std::vector<uint64_t> expected_result{0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
   auto sockets = UNPACK_EXPRESSION(make_stream_socket_pair());
-  auto mgr = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx,
-                                                        state);
+  auto mgr
+    = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx, state);
   mpx.add(mgr, operation::read);
   auto when = std::chrono::steady_clock::now() + 1ms;
   for (size_t i = 0; i < expected_result.size(); ++i) {
@@ -231,7 +234,8 @@ TEST_F(multiplexer_test, multiple_timeouts_at_once) {
   }
   EXPECT_TRUE(poll_until(
     [&] { return state.handled_timeouts.size() >= expected_result.size(); },
-    true, 100));
+    true,
+    100));
   EXPECT_EQ(state.handled_timeouts, expected_result);
 }
 
@@ -241,8 +245,8 @@ TEST_F(multiplexer_test, multiple_timeouts_at_once) {
 TEST_F(multiplexer_test, timeouts_at_the_same_time) {
   const std::vector<uint64_t> expected_result{0, 1, 2};
   auto sockets = UNPACK_EXPRESSION(make_stream_socket_pair());
-  auto mgr = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx,
-                                                        state);
+  auto mgr
+    = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx, state);
   mpx.add(mgr, operation::read);
   const auto when = std::chrono::steady_clock::now() + 1ms;
   for (const auto id : expected_result) {
@@ -256,15 +260,15 @@ TEST_F(multiplexer_test, timeouts_at_the_same_time) {
 
 TEST_F(multiplexer_test, timeout_of_removed_manager) {
   auto sockets = UNPACK_EXPRESSION(make_stream_socket_pair());
-  auto mgr = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx,
-                                                        state);
+  auto mgr
+    = util::make_intrusive<dummy_socket_manager>(sockets.first, &mpx, state);
   mpx.add(mgr, operation::read);
   mgr->set_timeout_in(50ms);
   close(sockets.second);
   ASSERT_TRUE(poll_until(
     [&] { return mpx.num_socket_managers() == default_num_socket_managers; }));
   std::this_thread::sleep_for(60ms);
-  EXPECT_NO_THROW(EXPECT_EQ(mpx.poll_once(false), util::none));
+  EXPECT_NO_THROW(EXPECT_EQ(mpx.poll_once(false), std::error_code{}));
   EXPECT_TRUE(state.handled_timeouts.empty());
 }
 
@@ -308,8 +312,13 @@ TEST_F(multiplexer_test, keeps_its_own_config) {
   auto factory = [this](net::socket handle, detail::multiplexer_base* mpx) {
     return util::make_intrusive<dummy_socket_manager>(handle, mpx, state);
   };
-  ASSERT_EQ(other.init(std::move(factory), *cfg), util::none);
+  ASSERT_EQ(other.init(std::move(factory), *cfg), std::error_code{});
   EXPECT_NE(std::addressof(other.cfg()), cfg.get());
   cfg.reset();
   EXPECT_EQ(other.cfg().get_or("key", std::int64_t{0}), 42);
+}
+
+TEST_F(multiplexer_test, init_twice) {
+  EXPECT_EQ(mpx.init(multiplexer::manager_factory{}, util::config{}),
+            error::already_initialized);
 }

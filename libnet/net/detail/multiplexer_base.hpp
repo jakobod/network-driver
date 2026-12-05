@@ -16,6 +16,7 @@
 #include "net/detail/pollset_updater.hpp"
 #include "net/detail/uring_manager.hpp"
 
+#include "net/error.hpp"
 #include "net/operation.hpp"
 #include "net/socket/pipe_socket.hpp"
 #include "net/socket/socket_id.hpp"
@@ -29,14 +30,13 @@
 #include "util/binary_serializer.hpp"
 #include "util/byte_buffer.hpp"
 #include "util/config.hpp"
-#include "util/error.hpp"
-#include "util/error_or.hpp"
 
 #include <atomic>
 #include <chrono>
 #include <functional>
 #include <memory>
 #include <set>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 
@@ -90,21 +90,21 @@ public:
   /// @param factory Factory function for creating managers for accepted
   /// connections.
   /// @param cfg Configuration parameters (address, port, etc.).
-  /// @return Error on failure, none on success.
+  /// @return Error on failure, success otherwise.
   template <class ManagerBase>
-  util::error init(acceptor_factory factory, const util::config& cfg) {
+  [[nodiscard]] std::error_code
+  init(acceptor_factory factory, const util::config& cfg) {
     LOG_TRACE();
     if (initialized_) {
-      return util::error{util::error_code::runtime_error,
-                         "multiplexer_base was already initialized"};
+      return error::already_initialized;
     }
     cfg_ = cfg;
     // Create pollset updater
     auto pipe_res = make_pipe();
-    if (auto err = util::get_error(pipe_res)) {
-      return *err;
+    if (!pipe_res) {
+      return pipe_res.error();
     }
-    auto pipe_fds = std::get<pipe_socket_pair>(pipe_res);
+    auto pipe_fds = *pipe_res;
     pipe_reader_ = pipe_fds.first;
     pipe_writer_ = pipe_fds.second;
     {
@@ -119,10 +119,10 @@ public:
         (cfg.get_or("multiplexer.local", true) ? ip::v4_address::localhost
                                                : ip::v4_address::any),
         cfg.get_or<std::int64_t>("multiplexer.port", 0)));
-      if (auto err = util::get_error(res)) {
-        return *err;
+      if (!res) {
+        return res.error();
       }
-      auto accept_socket_pair = std::get<net::acceptor_pair>(res);
+      auto accept_socket_pair = *res;
       auto accept_socket = accept_socket_pair.first;
       set_tcp_port(accept_socket_pair.second);
 
@@ -134,7 +134,7 @@ public:
       }
     }
     initialized_ = true;
-    return util::none;
+    return {};
   }
 
   // -- Thread functions -------------------------------------------------------
@@ -258,8 +258,8 @@ public:
   /// @brief Performs a single event polling iteration.
   /// Subclasses implement backend-specific event retrieval and dispatch.
   /// @param blocking If true, wait for events; if false, return immediately.
-  /// @return Error on failure, none on success.
-  virtual util::error poll_once(bool blocking) = 0;
+  /// @return Error on failure, success otherwise.
+  [[nodiscard]] virtual std::error_code poll_once(bool blocking) = 0;
 
 private:
   // -- Timeout management -----------------------------------------------------
@@ -282,7 +282,7 @@ protected:
   /// Called when event operations fail; subclasses may override for custom
   /// handling.
   /// @param err The error that occurred.
-  virtual void handle_error(util::error err);
+  virtual void handle_error(std::error_code err);
 
   /// @brief Checks whether the current thread is the multiplexer thread.
   /// @return True if running in the multiplexer thread.

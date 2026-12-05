@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <functional>
 #include <ranges>
+#include <system_error>
 #include <unordered_map>
 
 namespace net::detail {
@@ -77,9 +78,9 @@ public:
     // nop
   }
 
-  util::error init(auto&, const util::config& cfg) {
+  [[nodiscard]] std::error_code init(auto&, const util::config& cfg) {
     cfg_ = std::addressof(cfg);
-    return util::none;
+    return {};
   }
 
   manager_result produce(auto& parent) {
@@ -94,14 +95,15 @@ public:
   }
 
   bool has_more_data() const noexcept {
-    return std::any_of(layers_.begin(), layers_.end(),
-                       [](const auto& p) { return p.second.has_more_data(); });
+    return std::any_of(layers_.begin(), layers_.end(), [](const auto& p) {
+      return p.second.has_more_data();
+    });
   }
 
   /// @brief Passes the datagram to the application of the sending peer.
   /// A failing application only removes its peer, never the shared socket.
-  manager_result consume(auto& parent, util::const_byte_span data,
-                         net::ip::v4_endpoint ep) {
+  manager_result
+  consume(auto& parent, util::const_byte_span data, net::ip::v4_endpoint ep) {
     parent_wrapper wrapper{parent, *this};
     auto* layer = next_layer(wrapper, ep);
     if (!layer
@@ -134,7 +136,8 @@ private:
     }
     auto& layer = layers_.try_emplace(ep, ep, factory_()).first->second;
     if ([[maybe_unused]] auto err = layer.init(wrapper, *cfg_)) {
-      LOG_ERROR("Failed to initialize new endpoint ", NET_ARG(err));
+      LOG_ERROR("Failed to initialize new endpoint ",
+                NET_ARG2("err", err.message()));
       return nullptr;
     }
     return &layer;

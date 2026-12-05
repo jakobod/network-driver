@@ -9,7 +9,6 @@
 #include "net/socket/datagram_socket.hpp"
 
 #include "util/byte_array.hpp"
-#include "util/error_or.hpp"
 
 #include "net_test.hpp"
 
@@ -23,8 +22,9 @@ TEST(datagram_socket, write) {
   // create and send the testdata
   util::byte_array<1024> data;
   std::uint8_t i = 0;
-  for (auto& v : data)
+  for (auto& v : data) {
     v = std::byte{i++};
+  }
   ASSERT_EQ(data.size(), write(sockets.first, data));
   // receive and check the testdata
   util::byte_array<1024> read_buffer;

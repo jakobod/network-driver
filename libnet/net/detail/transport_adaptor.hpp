@@ -17,8 +17,6 @@
 
 // #include "net/receive_policy.hpp"
 
-// #include "util/error.hpp"
-
 // #include <utility>
 
 // namespace net::detail {
@@ -40,7 +38,7 @@
 //   /// @brief Initializes the protocol stack with configuration.
 //   /// @param cfg The configuration object.
 //   /// @return An error if initialization fails, success otherwise.
-//   util::error init(const util::config& cfg) override {
+//   [[nodiscard]] std::error_code init(const util::config& cfg) override {
 //     return next_layer_.init(cfg);
 //   }
 

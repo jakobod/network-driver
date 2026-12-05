@@ -15,9 +15,9 @@
 #include "util/assert.hpp"
 #include "util/byte_buffer.hpp"
 #include "util/config.hpp"
-#include "util/error.hpp"
 
 #include <deque>
+#include <system_error>
 
 namespace net::detail {
 
@@ -32,7 +32,7 @@ public:
   /// Sets up tuneable parameters from the configuration object.
   /// @param cfg The configuration object with transport_base settings.
   /// @return An error if initialization fails, success otherwise.
-  util::error init(const util::config& cfg) {
+  [[nodiscard]] std::error_code init(const util::config& cfg) {
     max_consecutive_fetches_ = cfg.get_or("transport.max-consecutive-fetches",
                                           std::int64_t{10});
     max_consecutive_reads_ = cfg.get_or("transport.max-consecutive-reads",
@@ -43,7 +43,7 @@ public:
                                      std::int64_t{10'000});
     max_cached_write_buffers_ = cfg.get_or("transport.max-cached-write-buffers",
                                            std::int64_t{10});
-    return util::none;
+    return {};
   }
 
   /// @brief Configures the read buffer for the next read operation.

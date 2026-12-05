@@ -14,6 +14,7 @@
 #include "net/detail/transport_base.hpp"
 
 #include <ranges>
+#include <system_error>
 
 namespace net::detail {
 
@@ -56,7 +57,7 @@ public:
     // nop
   }
 
-  util::error init(auto& parent, const util::config& cfg) {
+  [[nodiscard]] std::error_code init(auto& parent, const util::config& cfg) {
     parent_wrapper wrapper{parent, *this};
     return next_layer_.init(wrapper, cfg);
   }
@@ -68,8 +69,8 @@ public:
 
   bool has_more_data() const noexcept { return next_layer_.has_more_data(); }
 
-  manager_result consume(auto& parent, util::const_byte_span data,
-                         net::ip::v4_endpoint ep) {
+  manager_result
+  consume(auto& parent, util::const_byte_span data, net::ip::v4_endpoint ep) {
     if (ep_ != ep) {
       return manager_result::error;
     }

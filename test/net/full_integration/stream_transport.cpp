@@ -27,12 +27,11 @@
 
 #include "util/byte_literals.hpp"
 #include "util/config.hpp"
-#include "util/error.hpp"
-#include "util/error_or.hpp"
 #include "util/intrusive_ptr.hpp"
 
 #include <chrono>
 #include <memory>
+#include <system_error>
 #include <thread>
 #include <tuple>
 
@@ -46,9 +45,9 @@ namespace {
 struct mirror_application {
   static constexpr std::size_t max_read_size = 8_KB;
 
-  util::error init(auto& parent, const util::config&) {
+  std::error_code init(auto& parent, const util::config&) {
     parent.configure_next_read(receive_policy::up_to(max_read_size));
-    return util::none;
+    return {};
   }
 
   manager_result produce(auto&) { return manager_result::ok; }

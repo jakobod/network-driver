@@ -20,10 +20,10 @@
 #include "util/binary_serializer.hpp"
 #include "util/byte_buffer.hpp"
 #include "util/config.hpp"
-#include "util/error.hpp"
-#include "util/error_or.hpp"
 
 #include "net_test.hpp"
+
+#include <system_error>
 
 #include "net/detail/uring_manager.hpp"
 using event_pollset_updater
@@ -48,10 +48,12 @@ private:
 
 public:
   MOCK_METHOD(void, enable, (detail::manager_base&, operation), (override));
-  MOCK_METHOD(void, disable, (detail::manager_base&, operation, bool),
+  MOCK_METHOD(void,
+              disable,
+              (detail::manager_base&, operation, bool),
               (override));
-  MOCK_METHOD(util::error, poll_once, (bool), (override));
-  MOCK_METHOD(void, handle_error, (util::error), (override));
+  MOCK_METHOD(std::error_code, poll_once, (bool), (override));
+  MOCK_METHOD(void, handle_error, (std::error_code), (override));
   MOCK_METHOD(void, shutdown, (), (override));
 };
 
@@ -63,7 +65,7 @@ struct event_pollset_updater_test : public ::testing::Test {
   }
 
   void SetUp() override {
-    EXPECT_EQ(updater->init(util::config{}), util::none);
+    EXPECT_EQ(updater->init(util::config{}), std::error_code{});
   }
 
   template <class... Ts>
@@ -99,8 +101,8 @@ TEST_F(event_pollset_updater_test, handle_shutdown) {
   EXPECT_CALL(mpx, handle_error).Times(0);
   EXPECT_CALL(mpx, shutdown).Times(1);
 
-  write(*pipe_writer, detail::pollset_opcode::shutdown, nullptr,
-        operation::none);
+  write(
+    *pipe_writer, detail::pollset_opcode::shutdown, nullptr, operation::none);
   EXPECT_EQ(updater->handle_read_event(), manager_result::done);
 }
 
@@ -135,9 +137,11 @@ private:
 
 public:
   MOCK_METHOD(void, enable, (detail::manager_base&, operation), (override));
-  MOCK_METHOD(void, disable, (detail::manager_base&, operation, bool),
+  MOCK_METHOD(void,
+              disable,
+              (detail::manager_base&, operation, bool),
               (override));
-  MOCK_METHOD(void, handle_error, (util::error), (override));
+  MOCK_METHOD(void, handle_error, (std::error_code), (override));
   MOCK_METHOD(void, shutdown, (), (override));
 };
 
@@ -149,7 +153,7 @@ struct uring_pollset_updater_test : public ::testing::Test {
   }
 
   void SetUp() override {
-    EXPECT_EQ(updater->init(util::config{}), util::none);
+    EXPECT_EQ(updater->init(util::config{}), std::error_code{});
   }
 
   template <class... Ts>
@@ -187,12 +191,12 @@ TEST_F(uring_pollset_updater_test, handle_shutdown) {
 
   EXPECT_EQ(mpx.init(detail::uring_multiplexer::manager_factory{},
                      util::config{}),
-            util::none);
+            std::error_code{});
   mpx.set_thread_id(std::this_thread::get_id());
   EXPECT_EQ(updater->enable(operation::read), manager_result::ok);
-  write(*pipe_writer, detail::pollset_opcode::shutdown, nullptr,
-        operation::none);
-  EXPECT_EQ(mpx.poll_once(false), util::none);
+  write(
+    *pipe_writer, detail::pollset_opcode::shutdown, nullptr, operation::none);
+  EXPECT_EQ(mpx.poll_once(false), std::error_code{});
 }
 
 TEST_F(uring_pollset_updater_test, handle_add) {
@@ -205,7 +209,7 @@ TEST_F(uring_pollset_updater_test, handle_add) {
 
   EXPECT_EQ(mpx.init(detail::uring_multiplexer::manager_factory{},
                      util::config{}),
-            util::none);
+            std::error_code{});
   mpx.set_thread_id(std::this_thread::get_id());
 
   EXPECT_EQ(updater->enable(operation::read), manager_result::ok);
@@ -218,7 +222,7 @@ TEST_F(uring_pollset_updater_test, handle_add) {
   EXPECT_EQ(mgr->ref_count(), 2);
   write(*pipe_writer, detail::pollset_opcode::add, mgr.get(), operation::read);
   mpx.set_thread_id(std::this_thread::get_id());
-  EXPECT_EQ(mpx.poll_once(false), util::none);
+  EXPECT_EQ(mpx.poll_once(false), std::error_code{});
 }
 
 #endif

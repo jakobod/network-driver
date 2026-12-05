@@ -14,6 +14,7 @@
 #include "util/byte_buffer.hpp"
 
 #include <chrono>
+#include <system_error>
 
 namespace net::detail {
 
@@ -29,7 +30,7 @@ struct layer_base {
   /// @brief Initializes the layer with configuration settings.
   /// @param The configuration object containing layer-specific settings.
   /// @return An error if initialization fails, success otherwise.
-  virtual util::error init(const util::config&) = 0;
+  [[nodiscard]] virtual std::error_code init(const util::config&) = 0;
 
   /// @brief Checks if this layer has more data to send.
   /// @return True if there is pending data in the layer.

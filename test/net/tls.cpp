@@ -14,14 +14,14 @@
 #include "net/transport_adaptor.hpp"
 
 #include "util/config.hpp"
-#include "util/error.hpp"
-#include "util/format.hpp"
 
 #include "net_test.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstring>
 #include <numeric>
+#include <system_error>
 
 using namespace net;
 
@@ -43,8 +43,9 @@ struct application_vars {
 };
 
 struct dummy_multiplexer : public multiplexer {
-  util::error init(socket_manager_factory_ptr, const util::config&) override {
-    return util::none;
+  std::error_code init(socket_manager_factory_ptr,
+                       const util::config&) override {
+    return {};
   }
 
   void start() override {
@@ -61,11 +62,11 @@ struct dummy_multiplexer : public multiplexer {
 
   bool running() const override { return false; }
 
-  void handle_error(const util::error& err) override {
+  void handle_error(const std::error_code& err) override {
     FAIL() << "There should be no errors! " << err << std::endl;
   }
 
-  util::error poll_once(bool) override { return util::none; }
+  std::error_code poll_once(bool) override { return {}; }
 
   void add(socket_manager_ptr, operation) override {
     // nop
@@ -88,7 +89,9 @@ struct dummy_multiplexer : public multiplexer {
 template <class NextLayer>
 struct dummy_transport : transport {
   template <class... Ts>
-  dummy_transport(net::socket handle, multiplexer* mpx, transport_vars& vars,
+  dummy_transport(net::socket handle,
+                  multiplexer* mpx,
+                  transport_vars& vars,
                   Ts&&... xs)
     : transport(handle, mpx),
       next_layer_(*this, std::forward<Ts>(xs)...),
@@ -103,14 +106,12 @@ struct dummy_transport : transport {
     min_read_size_ = policy.min_size;
   }
 
-  util::error init(const util::config& cfg) override {
+  std::error_code init(const util::config& cfg) override {
     if (auto err = transport::init(cfg)) {
       return err;
     }
     if (!nonblocking(handle(), true)) {
-      return {util::error_code::runtime_error,
-              util::format("Failed to set nonblocking on sock={0}",
-                           handle().id)};
+      return {errno, std::system_category()};
     }
     return next_layer_.init(cfg);
   }
@@ -166,9 +167,9 @@ struct dummy_application {
     // nop
   }
 
-  util::error init() {
+  std::error_code init() {
     vars_.initialized = true;
-    return util::none;
+    return {};
   }
 
   manager_result produce() {
@@ -203,8 +204,8 @@ struct tls_test : public testing::Test {
 
   tls_test() {
     auto maybe_sockets = make_stream_socket_pair();
-    EXPECT_EQ(nullptr, util::get_error(maybe_sockets));
-    sockets = std::get<stream_socket_pair>(maybe_sockets);
+    EXPECT_TRUE(maybe_sockets.has_value());
+    sockets = *maybe_sockets;
     EXPECT_NO_ERROR(
       ctx.init(CERT_DIRECTORY "/server.crt", CERT_DIRECTORY "/server.key"));
 
@@ -246,17 +247,25 @@ void handle_handshake(Stack& client, Stack& server) {
 
 TEST_F(tls_test, init) {
   const bool is_client = true;
-  stack_type stack{sockets.first, &mpx,      transport_vars_,
-                   ctx,           is_client, client_application_vars_};
+  stack_type stack{sockets.first,
+                   &mpx,
+                   transport_vars_,
+                   ctx,
+                   is_client,
+                   client_application_vars_};
   EXPECT_NO_ERROR(stack.init(util::config{}));
   EXPECT_TRUE(client_application_vars_.initialized);
   EXPECT_EQ(transport_vars_.configured_policy, receive_policy::up_to(2048));
 }
 
 TEST_F(tls_test, roundtrip) {
-  stack_type client{sockets.first, &mpx, transport_vars_,
-                    ctx,           true, client_application_vars_};
-  stack_type server{sockets.second,          &mpx, transport_vars_, ctx, false,
+  stack_type client{
+    sockets.first, &mpx, transport_vars_, ctx, true, client_application_vars_};
+  stack_type server{sockets.second,
+                    &mpx,
+                    transport_vars_,
+                    ctx,
+                    false,
                     server_application_vars_};
   // Initialize them
   EXPECT_NO_ERROR(client.init(util::config{}));
@@ -273,6 +282,6 @@ TEST_F(tls_test, roundtrip) {
   transmit_between(client, server);
   EXPECT_TRUE(client_application_vars_.produce_called);
   ASSERT_EQ(data.size(), server_application_vars_.received.size());
-  EXPECT_TRUE(std::equal(data.begin(), data.end(),
-                         server_application_vars_.received.begin()));
+  EXPECT_TRUE(std::equal(
+    data.begin(), data.end(), server_application_vars_.received.begin()));
 }

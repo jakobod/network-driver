@@ -12,8 +12,10 @@
 #include "util/fwd.hpp"
 
 #include <cstddef>
+#include <expected>
 #include <functional>
 #include <string>
+#include <system_error>
 
 namespace net::ip {
 
@@ -32,8 +34,8 @@ public:
   /// Predefined any address (0.0.0.0)
   static constexpr const octet_array any = util::make_byte_array(0, 0, 0, 0);
   /// Predefined localhost address (127.0.0.1)
-  static constexpr const octet_array localhost = util::make_byte_array(127, 0,
-                                                                       0, 1);
+  static constexpr const octet_array localhost
+    = util::make_byte_array(127, 0, 0, 1);
   /// Predefined local broadcast address (255.255.255.255)
   static constexpr const octet_array local_broadcast
     = util::make_byte_array(255, 255, 255, 255);
@@ -114,7 +116,8 @@ std::string to_string(const v4_address& addr);
 /// @brief Parses an IPv4 address from a string in dotted-decimal notation.
 /// @param str The string to parse (e.g., "192.168.1.1").
 /// @return The parsed address on success, or an error on failure.
-util::error_or<v4_address> parse_v4_address(std::string_view str) noexcept;
+[[nodiscard]] std::expected<v4_address, std::error_code>
+parse_v4_address(std::string_view str) noexcept;
 
 } // namespace net::ip
 

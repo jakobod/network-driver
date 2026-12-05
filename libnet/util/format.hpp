@@ -10,45 +10,14 @@
 
 #include "net/fwd.hpp"
 
-#include <array>
 #include <charconv>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <vector>
 
 namespace util {
-
-namespace detail {
-
-template <class T>
-std::string to_format_arg(const T& arg) {
-  if constexpr (std::is_arithmetic_v<T>) {
-    return std::to_string(arg);
-  } else {
-    return std::string{arg};
-  }
-}
-
-std::string format(std::string_view form, std::span<const std::string> args);
-
-} // namespace detail
-
-/// @brief Formats a string using positional placeholders and arguments.
-/// Supports printf-like formatting using {0}, {1}, etc. placeholders.
-/// Integral types are automatically converted to strings.
-/// @tparam Ts The types of arguments to format.
-/// @param form The format string with {0}, {1}, ... placeholders.
-/// @param args The arguments to substitute into placeholders.
-/// @return The formatted string.
-template <class... Ts>
-std::string format(std::string_view form, const Ts&... args) {
-  const std::array<std::string, sizeof...(Ts)> strings{
-    detail::to_format_arg(args)...};
-  return detail::format(form, strings);
-}
 
 /// @brief Splits a string by a delimiter string.
 /// Separates the input string into multiple strings using the delimiter.

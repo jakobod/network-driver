@@ -2,7 +2,8 @@
 //  *  @author    Jakob Otto
 //  *  @file      tls_context.hpp
 //  *  @copyright Copyright 2023 Jakob Otto. All rights reserved.
-//  *             This file is part of the network-driver project, released under
+//  *             This file is part of the network-driver project, released
+//  under
 //  *             the GNU GPL3 License.
 //  */
 
@@ -26,7 +27,8 @@
 //   ~tls_context();
 
 //   /// Initializes and validates the tls_context object
-//   util::error init(const std::string& cert_path, const std::string& key_path);
+//   [[nodiscard]] std::error_code init(const std::string& cert_path,
+//                                      const std::string& key_path);
 
 //   SSL_CTX* context() const noexcept {
 //     return ctx_;

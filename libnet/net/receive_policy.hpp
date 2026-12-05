@@ -22,9 +22,8 @@ struct receive_policy {
   std::uint32_t max_size;
 
   /// @brief Default equality comparison.
-  friend bool
-  operator==(const receive_policy& lhs, const receive_policy& rhs) noexcept
-    = default;
+  friend bool operator==(const receive_policy& lhs,
+                         const receive_policy& rhs) noexcept = default;
 
   /// @brief Creates a policy with both min and max constraints.
   /// @param min_size The minimum bytes to accumulate before consumption.

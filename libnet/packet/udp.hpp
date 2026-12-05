@@ -43,7 +43,9 @@ public:
   /// @param dst_port The destination port number.
   /// @param xs Additional constructor arguments forwarded to the payload layer.
   template <class... Ts>
-  explicit udp(detail::byte_span data, uint16_t src_port, uint16_t dst_port,
+  explicit udp(detail::byte_span data,
+               uint16_t src_port,
+               uint16_t dst_port,
                Ts&&... xs)
     : super(data.subspan(header_length), std::forward<Ts>(xs)...) {
     udp_header_ = reinterpret_cast<udphdr*>(data.data());

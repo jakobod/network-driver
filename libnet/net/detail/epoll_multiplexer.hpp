@@ -21,6 +21,7 @@
 #  include <array>
 #  include <cstdint>
 #  include <span>
+#  include <system_error>
 #  include <vector>
 
 #  include <sys/epoll.h>
@@ -66,8 +67,9 @@ public:
   /// Creates an epoll file descriptor and sets up event monitoring.
   /// @param factory Factory function for creating event handlers.
   /// @param cfg Configuration parameters for the multiplexer.
-  /// @return An error on failure, none on success.
-  util::error init(manager_factory factory, const util::config& cfg);
+  /// @return An error on failure, success otherwise.
+  [[nodiscard]] std::error_code init(manager_factory factory,
+                                     const util::config& cfg);
 
   // -- Interface functions ---------------------------------------------------
 
@@ -91,8 +93,8 @@ public:
   /// @brief Performs a single epoll_wait and processes all ready events.
   /// @param blocking If true, wait indefinitely for events; if false, return
   /// immediately.
-  /// @return An error on failure, none on success.
-  util::error poll_once(bool blocking) override;
+  /// @return An error on failure, success otherwise.
+  [[nodiscard]] std::error_code poll_once(bool blocking) override;
 
 private:
   /// @brief Dispatches all ready events to their associated handlers.

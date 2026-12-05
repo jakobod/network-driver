@@ -20,8 +20,6 @@
 #include "util/byte_literals.hpp"
 #include "util/byte_span.hpp"
 #include "util/config.hpp"
-#include "util/error.hpp"
-#include "util/error_or.hpp"
 
 #include "multiplexer_mock.hpp"
 #include "net_test.hpp"
@@ -29,6 +27,7 @@
 #include <algorithm>
 #include <cstring>
 #include <numeric>
+#include <system_error>
 #include <thread>
 
 using namespace net;
@@ -38,8 +37,10 @@ using namespace util::byte_literals;
 namespace {
 
 struct dummy_application {
-  dummy_application(util::const_byte_span data, net::ip::v4_endpoint ep,
-                    util::byte_buffer& received, uint64_t& last_timeout_id)
+  dummy_application(util::const_byte_span data,
+                    net::ip::v4_endpoint ep,
+                    util::byte_buffer& received,
+                    uint64_t& last_timeout_id)
     : received_(received),
       data_(data),
       ep_(ep),
@@ -47,9 +48,9 @@ struct dummy_application {
     // nop
   }
 
-  util::error init(auto& parent, const util::config&) {
+  std::error_code init(auto& parent, const util::config&) {
     parent.configure_next_read(receive_policy::up_to(16_KB));
-    return util::none;
+    return {};
   }
 
   manager_result produce(auto& parent) {
@@ -64,8 +65,8 @@ struct dummy_application {
 
   bool has_more_data() const noexcept { return !data_.empty(); }
 
-  manager_result consume(auto& parent, util::const_byte_span data,
-                         net::ip::v4_endpoint) {
+  manager_result
+  consume(auto& parent, util::const_byte_span data, net::ip::v4_endpoint) {
     received_.insert(received_.end(), data.begin(), data.end());
     parent.configure_next_read(receive_policy::up_to(16_KB));
     return manager_result::ok;
@@ -122,13 +123,14 @@ struct datagram_transport_test : public testing::Test {
 TEST_F(datagram_transport_test, handle_read_event) {
   static constexpr auto test_data = test::generate_test_data<16_KB>();
   net::ip::v4_endpoint receiver_ep{net::ip::v4_address::localhost, reader_port};
-  event_manager_type mgr(*reader, &mpx, test_data, receiver_ep, received_data,
-                         last_timeout_id);
-  ASSERT_EQ(mgr.init(cfg), util::none);
+  event_manager_type mgr(
+    *reader, &mpx, test_data, receiver_ep, received_data, last_timeout_id);
+  ASSERT_EQ(mgr.init(cfg), std::error_code{});
 
   std::jthread write_thread([this] {
     const auto res = test::write_all(
-      *writer, test_data,
+      *writer,
+      test_data,
       net::ip::v4_endpoint{net::ip::v4_address::localhost, reader_port});
     EXPECT_EQ(res, manager_result::done);
   });
@@ -151,9 +153,9 @@ TEST_F(datagram_transport_test, handle_write_event) {
   static constexpr auto test_data = test::generate_test_data<16_KB>();
   util::byte_array<16_KB> receive_buffer = {};
   net::ip::v4_endpoint receiver_ep{net::ip::v4_address::localhost, reader_port};
-  event_manager_type mgr(*writer, &mpx, test_data, receiver_ep, received_data,
-                         last_timeout_id);
-  ASSERT_EQ(mgr.init(cfg), util::none);
+  event_manager_type mgr(
+    *writer, &mpx, test_data, receiver_ep, received_data, last_timeout_id);
+  ASSERT_EQ(mgr.init(cfg), std::error_code{});
 
   std::jthread read_thread([this, &receive_buffer] {
     const auto [res, ep] = test::read_all(*reader, receive_buffer);
@@ -190,17 +192,20 @@ TEST_F(datagram_transport_test, uring_handle_read_completion) {
     [](net::socket, multiplexer_base*) -> uring_manager_ptr { return nullptr; },
     cfg));
   // Pending submissions share the ownership of the manager
-  auto mgr = util::make_intrusive<uring_manager_type>(*reader, uring_mpx.get(),
-                                                      test_data, receiver_ep,
+  auto mgr = util::make_intrusive<uring_manager_type>(*reader,
+                                                      uring_mpx.get(),
+                                                      test_data,
+                                                      receiver_ep,
                                                       received_data,
                                                       last_timeout_id);
-  ASSERT_EQ(mgr->init(cfg), util::none);
+  ASSERT_EQ(mgr->init(cfg), std::error_code{});
   mgr->enable(operation::read);
 
   std::atomic_bool running = true;
   std::jthread write_thread([this, &running] {
     const auto res = test::write_all(
-      *writer, test_data,
+      *writer,
+      test_data,
       net::ip::v4_endpoint{net::ip::v4_address::localhost, reader_port});
     EXPECT_EQ(res, manager_result::done);
     running = false;
@@ -210,7 +215,8 @@ TEST_F(datagram_transport_test, uring_handle_read_completion) {
     [this, &running] {
       return !running && (received_data.size() == test_data.size());
     },
-    *uring_mpx, max_polls));
+    *uring_mpx,
+    max_polls));
   EXPECT_EQ(received_data.size(), test_data.size());
   EXPECT_TRUE(
     std::equal(received_data.begin(), received_data.end(), test_data.begin()));
@@ -224,11 +230,13 @@ TEST_F(datagram_transport_test, uring_handle_write_completion) {
     [](net::socket, multiplexer_base*) -> uring_manager_ptr { return nullptr; },
     cfg));
   // Pending submissions share the ownership of the manager
-  auto mgr = util::make_intrusive<uring_manager_type>(*writer, uring_mpx.get(),
-                                                      test_data, receiver_ep,
+  auto mgr = util::make_intrusive<uring_manager_type>(*writer,
+                                                      uring_mpx.get(),
+                                                      test_data,
+                                                      receiver_ep,
                                                       received_data,
                                                       last_timeout_id);
-  ASSERT_EQ(mgr->init(cfg), util::none);
+  ASSERT_EQ(mgr->init(cfg), std::error_code{});
   mgr->enable(operation::write);
 
   std::atomic_bool running = true;

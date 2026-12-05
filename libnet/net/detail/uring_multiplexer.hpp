@@ -19,8 +19,10 @@
 
 #  include <array>
 #  include <cstdint>
+#  include <expected>
 #  include <functional>
 #  include <span>
+#  include <system_error>
 #  include <unordered_map>
 #  include <vector>
 
@@ -53,8 +55,9 @@ public:
   /// Creates an io_uring and sets up event monitoring.
   /// @param factory Factory function for creating uring managers.
   /// @param cfg Configuration parameters for the multiplexer.
-  /// @return An error on failure, none on success.
-  util::error init(manager_factory factory, const util::config& cfg);
+  /// @return An error on failure, success otherwise.
+  [[nodiscard]] std::error_code init(manager_factory factory,
+                                     const util::config& cfg);
 
   // -- IO Operation Submission ------------------------------------------------
 
@@ -111,8 +114,8 @@ public:
   /// @brief Performs a single io_uring submission and processes completions.
   /// @param blocking If true, wait for completions; if false, return
   /// immediately.
-  /// @return An error on failure, none on success.
-  util::error poll_once(bool blocking) override;
+  /// @return An error on failure, success otherwise.
+  [[nodiscard]] std::error_code poll_once(bool blocking) override;
 
 private:
   /// @brief Dispatches all completion queue entries to their handlers.
@@ -125,7 +128,7 @@ private:
   };
 
   // Multiplexing variables
-  struct io_uring uring_ {}; ///< The io_uring instance
+  struct io_uring uring_{}; ///< The io_uring instance
 
   /// Submissions without a (final) completion by their id
   std::unordered_map<std::uint64_t, submission> submissions_;
@@ -140,7 +143,7 @@ using uring_multiplexer_ptr = std::shared_ptr<uring_multiplexer>;
 /// @param factory Factory function for creating managers.
 /// @param cfg Configuration parameters.
 /// @return The created multiplexer on success, or an error on failure.
-util::error_or<uring_multiplexer_ptr>
+[[nodiscard]] std::expected<uring_multiplexer_ptr, std::error_code>
 make_uring_multiplexer(uring_multiplexer::manager_factory factory,
                        const util::config& cfg);
 

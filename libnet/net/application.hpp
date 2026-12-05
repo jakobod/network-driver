@@ -12,10 +12,10 @@
 
 #include "util/byte_span.hpp"
 #include "util/config.hpp"
-#include "util/error.hpp"
 
 #include <concepts>
 #include <cstdint>
+#include <system_error>
 
 namespace net {
 
@@ -24,12 +24,14 @@ namespace net {
 /// @tparam Parent The layer below the application, i.e., the type that is
 /// passed as `parent` to the member functions.
 template <class App, class Parent>
-concept application = requires(App& app, const App& const_app, Parent& parent,
+concept application = requires(App& app,
+                               const App& const_app,
+                               Parent& parent,
                                const util::config& cfg,
                                util::const_byte_span data,
                                std::uint64_t timeout_id) {
   /// Initializes the application with parent context and configuration.
-  { app.init(parent, cfg) } -> std::same_as<util::error>;
+  { app.init(parent, cfg) } -> std::same_as<std::error_code>;
   /// Prepares data to be written to the network.
   { app.produce(parent) } -> std::same_as<manager_result>;
   /// Indicates if more data is available to produce.

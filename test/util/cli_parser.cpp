@@ -54,8 +54,10 @@ TEST(cli_parser, register_option) {
   }
   {
     cli_parser parser;
-    ASSERT_THROW(parser.register_option(id_opt1.data(), cli_parser::no_longform,
-                                        cli_parser::no_shortform, false),
+    ASSERT_THROW(parser.register_option(id_opt1.data(),
+                                        cli_parser::no_longform,
+                                        cli_parser::no_shortform,
+                                        false),
                  std::runtime_error);
   }
   {
@@ -70,8 +72,8 @@ TEST(cli_parser, register_option) {
 TEST(cli_parser, parse_longform_options) {
   {
     cli_parser parser;
-    ASSERT_NO_THROW(parser.register_option(id_opt1.data(), "option",
-                                           cli_parser::no_shortform, false));
+    ASSERT_NO_THROW(parser.register_option(
+      id_opt1.data(), "option", cli_parser::no_shortform, false));
     std::vector<const char*> args{"./program", "--option"};
     ASSERT_NO_THROW(parser.parse(args));
     EXPECT_EQ(parser.program_name(), "./program"sv);
@@ -80,8 +82,8 @@ TEST(cli_parser, parse_longform_options) {
   }
   {
     cli_parser parser;
-    ASSERT_NO_THROW(parser.register_option(id_opt1.data(), "option",
-                                           cli_parser::no_shortform, true));
+    ASSERT_NO_THROW(parser.register_option(
+      id_opt1.data(), "option", cli_parser::no_shortform, true));
     std::vector<const char*> args{"./program", "--option=argument"};
     ASSERT_NO_THROW(parser.parse(args));
     EXPECT_EQ(parser.program_name(), "./program"sv);
@@ -92,9 +94,10 @@ TEST(cli_parser, parse_longform_options) {
 
   {
     cli_parser parser;
-    ASSERT_NO_THROW(parser.register_option(id_opt1.data(), "option",
-                                           cli_parser::no_shortform, true));
-    std::vector<const char*> args{"./program", "--option=argument1",
+    ASSERT_NO_THROW(parser.register_option(
+      id_opt1.data(), "option", cli_parser::no_shortform, true));
+    std::vector<const char*> args{"./program",
+                                  "--option=argument1",
                                   "--option=argument2"};
     ASSERT_NO_THROW(parser.parse(args));
     EXPECT_EQ(parser.program_name(), "./program"sv);
@@ -105,8 +108,8 @@ TEST(cli_parser, parse_longform_options) {
   }
   {
     cli_parser parser;
-    ASSERT_NO_THROW(parser.register_option(id_opt1.data(), "option",
-                                           cli_parser::no_shortform, true));
+    ASSERT_NO_THROW(parser.register_option(
+      id_opt1.data(), "option", cli_parser::no_shortform, true));
     std::vector<const char*> args{"./program", "--option"};
     EXPECT_THROW(parser.parse(args), std::runtime_error);
   }
@@ -125,8 +128,8 @@ TEST(cli_parser, parse_shortform_options) {
   }
   {
     cli_parser parser;
-    ASSERT_NO_THROW(parser.register_option(id_opt1.data(),
-                                           cli_parser::no_longform, 'o', true));
+    ASSERT_NO_THROW(parser.register_option(
+      id_opt1.data(), cli_parser::no_longform, 'o', true));
     std::vector<const char*> args{"./program", "-oargument"};
     ASSERT_NO_THROW(parser.parse(args));
     EXPECT_EQ(parser.program_name(), "./program"sv);
@@ -136,8 +139,8 @@ TEST(cli_parser, parse_shortform_options) {
   }
   {
     cli_parser parser;
-    ASSERT_NO_THROW(parser.register_option(id_opt1.data(),
-                                           cli_parser::no_longform, 'o', true));
+    ASSERT_NO_THROW(parser.register_option(
+      id_opt1.data(), cli_parser::no_longform, 'o', true));
     std::vector<const char*> args{"./program", "-o", "argument"};
     ASSERT_NO_THROW(parser.parse(args));
     EXPECT_EQ(parser.program_name(), "./program"sv);

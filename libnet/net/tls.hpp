@@ -10,6 +10,7 @@
 
 #include "net/fwd.hpp"
 
+#include "net/error.hpp"
 #include "net/layer.hpp"
 #include "net/manager_result.hpp"
 #include "net/receive_policy.hpp"
@@ -17,7 +18,9 @@
 #include "openssl/tls_context.hpp"
 
 #include "util/byte_array.hpp"
-#include "util/error.hpp"
+#include "util/logger.hpp"
+
+#include <system_error>
 
 namespace net {
 
@@ -64,16 +67,19 @@ public:
 
   // -- Upfacing interface (towards application) ------------------------------
 
-  util::error init(const util::config&) override {
+  [[nodiscard]] std::error_code init(const util::config&) override {
     // Check the relevant ssl members
     if (!ssl_) {
-      return {util::error_code::openssl_error, "SSL object was not created"};
+      LOG_ERROR("SSL object was not created");
+      return error::openssl_error;
     }
     if (!rbio_) {
-      return {util::error_code::openssl_error, "rBIO object was not created"};
+      LOG_ERROR("rBIO object was not created");
+      return error::openssl_error;
     }
     if (!wbio_) {
-      return {util::error_code::openssl_error, "wBIO object was not created"};
+      LOG_ERROR("wBIO object was not created");
+      return error::openssl_error;
     }
     // As client, initiate handshake
     if (is_client_) {
@@ -108,8 +114,8 @@ public:
                                  reinterpret_cast<const void*>(bytes.data()),
                                  static_cast<int>(bytes.size()));
       if (write_res <= 0) {
-        parent_.handle_error(
-          util::error{util::error_code::openssl_error, "BIO_read failed"});
+        LOG_ERROR("BIO_read failed");
+        parent_.handle_error(error::openssl_error);
         return manager_result::error;
       }
       bytes = bytes.subspan(write_res);
@@ -144,8 +150,8 @@ public:
           return manager_result::ok;
 
         case fail:
-          parent_.handle_error(
-            util::error{util::error_code::openssl_error, "SSL_read failed"});
+          LOG_ERROR("SSL_read failed");
+          parent_.handle_error(error::openssl_error);
           return manager_result::error;
 
         default:
@@ -175,7 +181,7 @@ public:
   }
 
   /// Called when an error occurs
-  void handle_error(const util::error& err) override {
+  void handle_error(const std::error_code& err) override {
     parent_.handle_error(err);
   }
 
@@ -197,29 +203,31 @@ public:
   bool handshake_done() { return SSL_is_init_finished(ssl_); }
 
 private:
-  util::error encrypt() {
+  [[nodiscard]] std::error_code encrypt() {
     // Wait for initialization to be done
     if (!SSL_is_init_finished(ssl_)) {
-      return util::none;
+      return {};
     }
 
     // Pass all queued plain bytes to SSL for encryption
     while (!encrypt_buf_.empty()) {
       auto write_res
-        = SSL_write(ssl_, reinterpret_cast<const void*>(encrypt_buf_.data()),
+        = SSL_write(ssl_,
+                    reinterpret_cast<const void*>(encrypt_buf_.data()),
                     static_cast<int>(encrypt_buf_.size()));
       if (write_res > 0) {
         encrypt_buf_.erase(encrypt_buf_.begin(),
                            encrypt_buf_.begin() + write_res);
       } else if (write_res < 0) {
-        return {util::error_code::openssl_error, "SSL_write failed"};
+        LOG_ERROR("SSL_write failed");
+        return error::openssl_error;
       }
     }
 
     return read_all_from_ssl();
   }
 
-  util::error read_all_from_ssl() {
+  [[nodiscard]] std::error_code read_all_from_ssl() {
     // Retrieve all encrypted bytes from SSL.
     while (true) {
       auto read_res = BIO_read(wbio_,
@@ -230,27 +238,29 @@ private:
           {ssl_read_buf_.data(), static_cast<std::size_t>(read_res)});
         parent_.register_writing();
       } else if (BIO_should_retry(wbio_)) {
-        return util::none;
+        return {};
       } else {
-        return {util::error_code::openssl_error, "BIO_read failed"};
+        LOG_ERROR("BIO_read failed");
+        return error::openssl_error;
       }
     }
   }
 
-  util::error handle_handshake() {
+  [[nodiscard]] std::error_code handle_handshake() {
     auto handshake_res = SSL_do_handshake(ssl_);
     switch (get_status(handshake_res)) {
       case want_io:
         if (auto err = read_all_from_ssl()) {
           return err;
         }
-        return util::none;
+        return {};
 
       case fail:
-        return {util::error_code::openssl_error, "SSL_do_handshake failed"};
+        LOG_ERROR("SSL_do_handshake failed");
+        return error::openssl_error;
 
       default:
-        return util::none;
+        return {};
     }
   }
 

@@ -8,12 +8,13 @@
 
 #include "net/ip/v4_endpoint.hpp"
 
-#include "util/error.hpp"
-#include "util/error_or.hpp"
+#include "net/error.hpp"
 
 #include "net_test.hpp"
 
 #include <netinet/ip.h>
+#include <system_error>
+#include <utility>
 
 using namespace net;
 using namespace net::ip;
@@ -104,5 +105,21 @@ TEST(v4_endpoint_test, to_sockaddr) {
     ASSERT_EQ(saddr.sin_addr.s_addr, broadcast_endpoint.address().bits());
     ASSERT_EQ(ntohs(saddr.sin_port), broadcast_endpoint.port());
     ASSERT_EQ(saddr.sin_family, AF_INET);
+  }
+}
+
+TEST(v4_endpoint_test, parsing_fails) {
+  const std::pair<const char*, std::error_code> cases[] = {
+    {"127.0.0.1", error::invalid_endpoint},
+    {"127.0.0.1:1:2", error::invalid_endpoint},
+    {"127.0.0.1:x", error::invalid_port},
+    {"127.0.0.1:65536", error::invalid_port},
+    {"127.0.1:80", error::invalid_octet_count},
+    {"127.0.x.1:80", error::invalid_octet},
+  };
+  for (const auto& [str, code] : cases) {
+    auto maybe_ep = parse_v4_endpoint(str);
+    ASSERT_FALSE(maybe_ep.has_value()) << str;
+    EXPECT_EQ(maybe_ep.error(), code) << str;
   }
 }

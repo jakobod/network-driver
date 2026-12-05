@@ -14,6 +14,8 @@
 #include "util/fwd.hpp"
 
 #include <cstddef>
+#include <expected>
+#include <system_error>
 #include <utility>
 
 struct iovec;
@@ -35,7 +37,8 @@ using stream_socket_pair = std::pair<stream_socket, stream_socket>;
 /// @brief Creates a connected pair of stream sockets (unix domain sockets).
 /// Useful for inter-process communication or creating bidirectional pipes.
 /// @return A pair of connected sockets or an error if creation failed.
-util::error_or<stream_socket_pair> make_stream_socket_pair();
+[[nodiscard]] std::expected<stream_socket_pair, std::error_code>
+make_stream_socket_pair();
 
 /// @brief Enables or disables TCP keepalive on a stream socket.
 /// Sends periodic probes to detect broken connections.

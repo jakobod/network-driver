@@ -66,8 +66,7 @@ public:
   /// @param id The id of the submission.
   /// @return manager_result indicating handler status (ok/done/error).
   virtual manager_result
-  handle_completion(operation op, int res, std::uint64_t id)
-    = 0;
+  handle_completion(operation op, int res, std::uint64_t id) = 0;
 };
 
 /// @brief Shared pointer type for uring managers.

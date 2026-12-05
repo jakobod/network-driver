@@ -14,8 +14,8 @@
 
 namespace {
 
-std::vector<std::string_view> split_impl(std::string_view str, auto delim,
-                                         std::size_t delim_size) {
+std::vector<std::string_view>
+split_impl(std::string_view str, auto delim, std::size_t delim_size) {
   std::vector<std::string_view> tokens;
   size_t pos = 0;
   while ((pos = str.find(delim)) != std::string::npos) {
@@ -29,24 +29,6 @@ std::vector<std::string_view> split_impl(std::string_view str, auto delim,
 } // namespace
 
 namespace util {
-
-std::string detail::format(std::string_view form,
-                           std::span<const std::string> args) {
-  std::string result;
-  while (!form.empty()) {
-    const auto end = form.find('}');
-    std::size_t index = 0;
-    if ((form.front() == '{') && (end != std::string_view::npos)
-        && parse(form.substr(1, end - 1), index) && (index < args.size())) {
-      result += args[index];
-      form.remove_prefix(end + 1);
-    } else {
-      result += form.front();
-      form.remove_prefix(1);
-    }
-  }
-  return result;
-}
 
 std::vector<std::string_view> split(std::string_view str,
                                     std::string_view delim) {
@@ -68,7 +50,8 @@ std::string join(std::span<const std::string> strings, const char delim) {
 }
 
 std::string remove(std::string str, char unwanted) {
-  str.erase(std::remove_if(str.begin(), str.end(),
+  str.erase(std::remove_if(str.begin(),
+                           str.end(),
                            [unwanted](const char c) { return c == unwanted; }),
             str.end());
   return str;

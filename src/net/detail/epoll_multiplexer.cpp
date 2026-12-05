@@ -18,13 +18,11 @@
 #  include "util/binary_serializer.hpp"
 #  include "util/byte_span.hpp"
 #  include "util/config.hpp"
-#  include "util/error.hpp"
-#  include "util/error_or.hpp"
-#  include "util/format.hpp"
 #  include "util/intrusive_ptr.hpp"
 #  include "util/logger.hpp"
 
 #  include <algorithm>
+#  include <cerrno>
 #  include <chrono>
 #  include <unistd.h>
 #  include <utility>
@@ -36,19 +34,19 @@ epoll_multiplexer::~epoll_multiplexer() {
   ::close(mpx_fd_);
 }
 
-util::error epoll_multiplexer::init(manager_factory factory,
-                                    const util::config& cfg) {
+std::error_code epoll_multiplexer::init(manager_factory factory,
+                                        const util::config& cfg) {
   LOG_TRACE();
   if (initialized_) {
-    return util::error{util::error_code::runtime_error,
-                       "multiplexer_base was already initialized"};
+    return error::already_initialized;
   }
   LOG_DEBUG("initializing epoll epoll_multiplexer");
   set_thread_id(std::this_thread::get_id());
   mpx_fd_ = epoll_create1(EPOLL_CLOEXEC);
   if (mpx_fd_ < 0) {
-    return {util::error_code::runtime_error,
-            "[epoll_multiplexer]: Creating epoll fd failed"};
+    const std::error_code err{errno, std::system_category()};
+    LOG_ERROR("Creating epoll fd failed: ", err.message());
+    return err;
   }
   LOG_DEBUG("Created ", NET_ARG(mpx_fd_));
 
@@ -61,7 +59,7 @@ util::error epoll_multiplexer::init(manager_factory factory,
   }
 
   set_thread_id();
-  return util::none;
+  return {};
 }
 
 using std::chrono::milliseconds;
@@ -73,7 +71,9 @@ using std::chrono::time_point_cast;
 void epoll_multiplexer::add(manager_base_ptr mgr, operation initial) {
   if (!is_multiplexer_thread()) {
     LOG_DEBUG("Requesting to add socket_manager with ",
-              NET_ARG2("id", mgr->handle().id), " for ", NET_ARG(initial));
+              NET_ARG2("id", mgr->handle().id),
+              " for ",
+              NET_ARG(initial));
     write_to_pipe(pollset_opcode::add, mgr.release(), initial);
     return;
   }
@@ -133,12 +133,13 @@ void epoll_multiplexer::mod(int fd, int op, operation events) {
   event.events = to_epoll_flag(events);
   event.data.fd = fd;
   if (epoll_ctl(mpx_fd_, op, fd, &event) < 0) {
-    handle_error({util::error_code::runtime_error, "epoll_ctl: {0}",
-                  util::last_error_as_string()});
+    const std::error_code err{errno, std::system_category()};
+    LOG_ERROR("epoll_ctl failed: ", err.message());
+    handle_error(err);
   }
 }
 
-util::error epoll_multiplexer::poll_once(bool blocking) {
+std::error_code epoll_multiplexer::poll_once(bool blocking) {
   // Calculate the timeout value for the epoll call
   int timeout = blocking ? -1 : 0;
   if (blocking && current_timeout_.has_value()) {
@@ -153,23 +154,26 @@ util::error epoll_multiplexer::poll_once(bool blocking) {
   }
 
   // Poll for events on the reqistered sockets
-  auto num_events = epoll_wait(mpx_fd_, pollset_.data(),
-                               static_cast<int>(pollset_.size()), timeout);
+  auto num_events = epoll_wait(
+    mpx_fd_, pollset_.data(), static_cast<int>(pollset_.size()), timeout);
   // Check for errors
   if (num_events < 0) {
-    return (errno == EINTR) ? util::none
-                            : util::error{util::error_code::runtime_error,
-                                          util::last_error_as_string()};
+    if (errno == EINTR) {
+      return {};
+    }
+    const std::error_code err{errno, std::system_category()};
+    LOG_ERROR("epoll_wait failed: ", err.message());
+    return err;
   }
   // Handle all timeouts and io-events that have been registered
   handle_timeouts();
   handle_events(event_span(pollset_.data(), static_cast<size_t>(num_events)));
-  return util::none;
+  return {};
 }
 
 void epoll_multiplexer::handle_events(event_span events) {
-  auto handle_result = [&](manager_base& mgr, manager_result res,
-                           operation op) -> bool {
+  auto handle_result
+    = [&](manager_base& mgr, manager_result res, operation op) -> bool {
     if (res == manager_result::done) {
       disable(mgr, op, true);
     } else if (res == manager_result::error) {
@@ -182,8 +186,10 @@ void epoll_multiplexer::handle_events(event_span events) {
   for (auto& event : events) {
     const auto has_io = ((event.events & (EPOLLIN | EPOLLOUT)) != 0);
     if (!has_io && ((event.events & (EPOLLHUP | EPOLLERR)) != 0)) {
-      LOG_ERROR("epoll_wait failed on socket = ", event.data.fd, ": ",
-                util::last_error_as_string());
+      LOG_ERROR("epoll_wait failed on socket = ",
+                event.data.fd,
+                ": ",
+                last_socket_error_as_string());
       del(socket{event.data.fd});
       continue;
     } else {

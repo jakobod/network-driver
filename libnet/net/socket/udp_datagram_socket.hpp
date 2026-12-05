@@ -12,6 +12,9 @@
 
 #include "net/socket/datagram_socket.hpp"
 
+#include <expected>
+#include <system_error>
+
 namespace net {
 
 /// @brief UDP datagram socket for connectionless communication.
@@ -39,7 +42,7 @@ using udp_read_result = std::pair<ip::v4_endpoint, std::ptrdiff_t>;
 /// @param port The port number to bind to (0 for automatic assignment).
 /// @return Either a udp_datagram_socket_result (socket and bound port) or an
 /// error.
-util::error_or<udp_datagram_socket_result>
+[[nodiscard]] std::expected<udp_datagram_socket_result, std::error_code>
 make_udp_datagram_socket(std::uint16_t port);
 
 /// @brief Sends a UDP datagram to a remote endpoint.
@@ -48,8 +51,8 @@ make_udp_datagram_socket(std::uint16_t port);
 /// @param buf The data to send.
 /// @param ep The destination IPv4 endpoint (address and port).
 /// @return The number of bytes sent, or a negative value on error.
-std::ptrdiff_t write(udp_datagram_socket x, util::const_byte_span buf,
-                     ip::v4_endpoint ep);
+std::ptrdiff_t
+write(udp_datagram_socket x, util::const_byte_span buf, ip::v4_endpoint ep);
 
 /// @brief Receives a UDP datagram from any source.
 /// Returns both the source endpoint and the data received.

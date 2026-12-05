@@ -156,16 +156,25 @@ private:
   }
 
   template <class... Ts>
-  void log(std::string_view formatting, std::string_view level,
-           std::string_view func_name, const Ts&... ts) {
+  void log(std::string_view formatting,
+           std::string_view level,
+           std::string_view func_name,
+           const Ts&... ts) {
     if (terminal_logging_) {
-      std::cout << concatenate(indent_, formatting, level, " ", func_name,
-                               " - ", reset_bold, ts..., reset_formatting,
+      std::cout << concatenate(indent_,
+                               formatting,
+                               level,
+                               " ",
+                               func_name,
+                               " - ",
+                               reset_bold,
+                               ts...,
+                               reset_formatting,
                                '\n');
     }
     if (log_file_.is_open()) {
-      log_file_ << concatenate(indent_, level, " ", func_name, " - ", ts...,
-                               '\n');
+      log_file_ << concatenate(
+        indent_, level, " ", func_name, " - ", ts..., '\n');
     }
   }
 
