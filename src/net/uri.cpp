@@ -10,12 +10,8 @@
 
 #include "net/error.hpp"
 
+#include "util/assert.hpp"
 #include "util/format.hpp"
-
-#include <format>
-#include <ranges>
-#include <sstream>
-#include <stdexcept>
 
 namespace {
 
@@ -28,38 +24,38 @@ std::string_view extract_parts(std::vector<std::string_view>& dst,
   return remainder;
 }
 
-/// Adds the octet that failed to parse, which the error code can't express
-std::string describe(std::error_code err, std::string_view auth) {
-  auto text = err.message();
-  if (err == net::error::invalid_octet) {
-    for (const auto octet : util::split(util::split(auth, ':').front(), '.')) {
-      if (std::uint8_t value = 0; !util::parse(octet, value)) {
-        return std::format("{} '{}'", text, octet);
-      }
-    }
-  }
-  return text;
-}
-
 } // namespace
 
 namespace net {
 
-uri::uri(std::string uri_string) : original_{std::move(uri_string)} {
-  parse();
-}
-
-uri::uri(const uri& other) : uri{other.original_} {
+uri::uri(std::string uri_string) noexcept : original_{std::move(uri_string)} {
   // nop
 }
 
+std::expected<uri, std::error_code> uri::make(std::string uri_string) {
+  uri result{std::move(uri_string)};
+  if (const auto err = result.parse()) {
+    return std::unexpected{err};
+  }
+  return result;
+}
+
+// The other URI is valid, so parsing its string can't fail
+uri::uri(const uri& other) : original_{other.original_} {
+  [[maybe_unused]] const auto err = parse();
+  ASSERT(!err);
+}
+
 uri& uri::operator=(const uri& other) {
-  original_ = other.original_;
-  parse();
+  if (this != &other) {
+    original_ = other.original_;
+    [[maybe_unused]] const auto err = parse();
+    ASSERT(!err);
+  }
   return *this;
 }
 
-void uri::parse() {
+std::error_code uri::parse() {
   static constexpr std::string_view delimiter{"://"};
   // Get the (optional) scheme of the uri removing the slashes
   std::string_view remainder{original_};
@@ -77,9 +73,10 @@ void uri::parse() {
   // Parse the authority
   auto maybe_auth = net::ip::parse_v4_endpoint(auth);
   if (!maybe_auth) {
-    throw std::runtime_error{describe(maybe_auth.error(), auth)};
+    return maybe_auth.error();
   }
   auth_ = *maybe_auth;
+  return {};
 }
 
 std::string_view to_string(const uri& uri) noexcept {

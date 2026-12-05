@@ -8,7 +8,12 @@
 
 #pragma once
 
+#include "util/error.hpp"
+#include "util/format.hpp"
+
+#include <concepts>
 #include <cstdint>
+#include <expected>
 #include <functional>
 #include <map>
 #include <ostream>
@@ -16,6 +21,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <type_traits>
 #include <vector>
 
 namespace util {
@@ -36,6 +43,7 @@ public:
     /// @param longform The long form of the option (e.g., "verbose").
     /// @param shortform The short form of the option (e.g., 'v').
     /// @param has_value Whether this option expects a value argument.
+    /// @pre The option has a long form or a short form.
     option(std::string id,
            std::string longform,
            char shortform,
@@ -91,6 +99,7 @@ public:
 
   /// @brief Registers an option in the parser.
   /// @param opt The option to register.
+  /// @pre No registered option has the same id, long form or short form.
   /// @return Reference to this parser for method chaining.
   cli_parser& register_option(option opt);
 
@@ -104,13 +113,19 @@ public:
   }
 
   /// @brief Parses command-line arguments using registered options.
-  /// @param args The arguments to parse (typically argv without program name).
-  void parse(arg_span args);
+  /// @param args The arguments to parse, starting with the program name.
+  /// Arguments that don't start with '-' are ignored.
+  /// @return std::errc::invalid_argument if args is empty,
+  /// util::error::unknown_option for an option that is not registered, or
+  /// util::error::missing_option_value for an option without its value.
+  /// Options parsed before the failure stay parsed.
+  [[nodiscard]] std::error_code parse(arg_span args);
 
   /// @brief Parses command-line arguments using argc/argv format.
   /// @param argc The number of arguments.
   /// @param argv The argument values (including program name at argv[0]).
-  void parse(int argc, const char** argv);
+  /// @return See parse(arg_span).
+  [[nodiscard]] std::error_code parse(int argc, const char** argv);
 
   // -- Queries ----------------------------------------------------------------
 
@@ -142,45 +157,71 @@ public:
 
   // -- Option value access/conversion -----------------------------------------
 
-  /// @brief Generic template for converting option values.
-  /// Specializations below provide actual implementations for supported types.
-  /// @tparam T The type to convert the argument value to.
+  /// @brief Converts an option value to a string or a number.
+  /// @tparam T std::string or an arithmetic type other than bool.
   /// @param id The unique ID of the option.
   /// @param pos The index of the argument (default: 0 for first value).
-  /// @throws std::runtime_error If type T is not supported.
-  /// @return A default-constructed instance of T (base template).
+  /// @return The value, util::error::missing_option_value if the option has no
+  /// value at pos, or util::error::invalid_option_value if the value is not a
+  /// number of type T (the whole value must be consumed).
   template <class T>
-  inline T option_value([[maybe_unused]] const std::string& id,
-                        [[maybe_unused]] std::size_t pos = 0) const {
-    throw std::runtime_error{"Conversion to specified type is not supported"};
-    return {};
+    requires(std::same_as<T, std::string>
+             || (std::is_arithmetic_v<T> && !std::same_as<T, bool>) )
+  [[nodiscard]] std::expected<T, std::error_code>
+  option_value(const std::string& id, std::size_t pos = 0) const {
+    const auto* text = find_value(id, pos);
+    if (text == nullptr) {
+      return std::unexpected{error::missing_option_value};
+    }
+    if constexpr (std::same_as<T, std::string>) {
+      return *text;
+    } else {
+      T value{};
+      if (!util::parse(*text, value)) {
+        return std::unexpected{error::invalid_option_value};
+      }
+      return value;
+    }
   }
 
   /// @brief Converts an option value using a custom conversion function.
-  /// Allows flexible conversion to types not directly supported.
   /// @tparam ConversionFunc The type of the conversion function.
   /// @param id The unique ID of the option.
   /// @param conv The conversion function to apply to the string value.
   /// @param pos The index of the argument (default: 0 for first value).
-  /// @return The result of applying conv to the argument value.
+  /// @return The result of applying conv to the value, or
+  /// util::error::missing_option_value if the option has no value at pos.
   template <class ConversionFunc>
-  auto option_value(const std::string& id,
-                    ConversionFunc conv,
-                    std::size_t pos = 0) const {
-    return conv(parsed_.at(id).at(pos));
+  [[nodiscard]] auto option_value(const std::string& id,
+                                  ConversionFunc conv,
+                                  std::size_t pos = 0) const
+    -> std::expected<std::invoke_result_t<ConversionFunc, const std::string&>,
+                     std::error_code> {
+    const auto* text = find_value(id, pos);
+    if (text == nullptr) {
+      return std::unexpected{error::missing_option_value};
+    }
+    return conv(*text);
   }
 
 private:
   /// @brief Parses a long-form option (--option or --option=value).
   /// @param opt The long-form option string to parse.
-  void parse_longform_opt(std::string_view opt);
+  /// @return The error of the option, if any.
+  std::error_code parse_longform_opt(std::string_view opt);
 
   /// @brief Parses one or more short-form options (-o or -abc).
   /// Handles combined short options and their values.
   /// @param opt The short-form option string(s) to parse.
   /// @param args The remaining arguments (may be consumed for option values).
-  /// @return The remaining arguments after parsing.
-  arg_span parse_shortform_opt(std::string_view opt, arg_span args);
+  /// @return The error of the options, if any.
+  std::error_code parse_shortform_opt(std::string_view opt, arg_span& args);
+
+  /// @brief Looks up a parsed option value.
+  /// @param id The unique ID of the option.
+  /// @param pos The index of the argument.
+  /// @return The value, or nullptr if the option or the value doesn't exist.
+  const std::string* find_value(const std::string& id, std::size_t pos) const;
 
   /// @brief The set of registered options.
   option_list options_;
@@ -189,87 +230,5 @@ private:
   /// @brief Map of parsed option IDs to their argument values.
   result_map parsed_;
 };
-
-// -- Template specializations for option_value (at namespace scope) -----------
-
-/// @brief Template specialization for std::string option values.
-/// Returns the argument value as-is, without conversion.
-/// @param id The unique ID of the option.
-/// @param pos The index of the argument (default: 0).
-/// @throws std::out_of_range If pos is out of bounds.
-/// @return The argument value as a string.
-template <>
-inline std::string
-cli_parser::option_value<std::string>(const std::string& id,
-                                      std::size_t pos) const {
-  return parsed_.at(id).at(pos);
-}
-
-/// @brief Template specialization for int option values.
-/// Converts the string argument to an integer.
-/// @param id The unique ID of the option.
-/// @param pos The index of the argument (default: 0).
-/// @throws std::out_of_range If pos is out of bounds.
-/// @throws std::invalid_argument If the value cannot be converted to int.
-/// @return The argument value as an int.
-template <>
-inline int
-cli_parser::option_value<int>(const std::string& id, std::size_t pos) const {
-  return std::stoi(parsed_.at(id).at(pos));
-}
-
-/// @brief Partial template specialization for converting to std::size_t
-/// @param id  the `id` of the option for which to obtain the argument
-/// @param pos  the index of the argument
-/// @throws std::out_of_range in case `pos` is out of bounds or the conversion
-///         would exceed the bounds of std::size_t
-/// @throws std::invalid_argument if no conversion could be performed
-/// @returns An argument value as std::size_t
-template <>
-inline std::size_t
-cli_parser::option_value<std::size_t>(const std::string& id,
-                                      std::size_t pos) const {
-  return std::stoul(parsed_.at(id).at(pos));
-}
-
-/// @brief Partial template specialization for converting to std::int64_t
-/// @param id  the `id` of the option for which to obtain the argument
-/// @param pos  the index of the argument
-/// @throws std::out_of_range in case `pos` is out of bounds or the conversion
-///         would exceed the bounds of std::int64_t
-/// @throws std::invalid_argument if no conversion could be performed
-/// @returns An argument value as std::int64_t
-template <>
-inline std::int64_t
-cli_parser::option_value<std::int64_t>(const std::string& id,
-                                       std::size_t pos) const {
-  return std::stoll(parsed_.at(id).at(pos));
-}
-
-/// @brief Partial template specialization for converting to float
-/// @param id  the `id` of the option for which to obtain the argument
-/// @param pos  the index of the argument
-/// @throws std::out_of_range in case `pos` is out of bounds or the conversion
-///         would exceed the bounds of float
-/// @throws std::invalid_argument if no conversion could be performed
-/// @returns An argument value as float
-template <>
-inline float
-cli_parser::option_value<float>(const std::string& id, std::size_t pos) const {
-  return std::stof(parsed_.at(id).at(pos));
-}
-
-/// @brief Partial template specialization for converting to double
-/// @param id  the `id` of the option for which to obtain the argument
-/// @param pos  the index of the argument
-/// @throws std::out_of_range in case `pos` is out of bounds or the conversion
-///         would exceed the bounds of double
-/// @throws std::invalid_argument if no conversion could be performed
-/// @returns An argument value as double
-template <>
-inline double
-cli_parser::option_value<double>(const std::string& id, std::size_t pos) const {
-  return std::stod(parsed_.at(id).at(pos));
-}
 
 } // namespace util

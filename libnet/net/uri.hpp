@@ -12,8 +12,11 @@
 
 #include "net/ip/v4_endpoint.hpp"
 
+#include <expected>
 #include <span>
+#include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace net {
@@ -23,9 +26,12 @@ namespace net {
 /// query parameters, and fragments. Follows the standard URI syntax format.
 class uri {
 public:
-  /// @brief Constructs a URI with all components.
+  /// @brief Parses a URI.
   /// @param uri_string The string to construct the uri from
-  explicit uri(std::string uri_string);
+  /// @return The URI, or the error of the authority: net::error::invalid_octet,
+  /// invalid_octet_count, invalid_endpoint or invalid_port.
+  [[nodiscard]] static std::expected<uri, std::error_code>
+  make(std::string uri_string);
 
   /// @brief Copies are parsed again, the parts refer to the original string.
   uri(const uri& other);
@@ -74,7 +80,11 @@ public:
   friend bool operator!=(const uri& lhs, const uri& rhs) noexcept = default;
 
 private:
-  void parse();
+  explicit uri(std::string uri_string) noexcept;
+
+  /// @brief Splits the original string into the parts.
+  /// @return The error of the authority, if any.
+  [[nodiscard]] std::error_code parse();
 
   std::string original_;
 

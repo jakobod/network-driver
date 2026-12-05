@@ -10,8 +10,12 @@
 
 #include "meta/concepts.hpp"
 
+#include "util/error.hpp"
+
 #include <cstdint>
+#include <expected>
 #include <string>
+#include <system_error>
 #include <unordered_map>
 #include <variant>
 
@@ -35,10 +39,6 @@ public:
   /// @brief Constructs an empty configuration instance.
   config() = default;
 
-  /// @brief Constructs a configuration instance by parsing a config file.
-  /// @param config_path Path to the configuration file.
-  config(const std::string& config_path);
-
   /// @brief Copy constructor.
   /// @param other The configuration to copy.
   config(const config& other) = default;
@@ -57,10 +57,17 @@ public:
   /// @return Reference to this.
   config& operator=(config&& other) noexcept = default;
 
-  /// @brief Parses a configuration file and adds entries to this instance.
-  /// Reads the file and extracts configuration key-value pairs.
+  /// @brief Creates a configuration from a file.
+  /// Lines have the form `key = value`, `name {` opens a scope whose keys get
+  /// the prefix `name.`, and `}` closes it. On a syntax error the line is
+  /// logged, because the error code can't carry it.
   /// @param config_path Path to the configuration file.
-  void parse(const std::string& config_path);
+  /// @return The configuration. Otherwise the errno of a file that can't be
+  /// opened (std::errc::io_error if errno is 0) or a read error, or
+  /// util::error::config_syntax_error, unclosed_scope, unexpected_scope_end or
+  /// duplicate_key.
+  [[nodiscard]] static std::expected<config, std::error_code>
+  from_file(const std::string& config_path);
 
   /// @brief Adds a single configuration entry.
   /// @tparam Entry The value type (must be bool, int64_t, double, or string).
@@ -87,25 +94,36 @@ public:
   /// @brief Retrieves a configuration entry of a specific type.
   /// @tparam T The value type to retrieve.
   /// @param key The configuration key.
-  /// @return A pointer to the value if it exists with the correct type, nullptr
-  /// otherwise.
+  /// @return A copy of the value, or util::error::missing_key if there is no
+  /// entry for the key, or util::error::wrong_type if the entry has another
+  /// type.
   template <meta::one_of<bool, std::int64_t, double, std::string> T>
-  const T* get(const key_type& key) const {
-    return try_get<T>(key);
+  [[nodiscard]] std::expected<T, std::error_code>
+  get(const key_type& key) const {
+    const auto pos = config_values_.find(key);
+    if (pos == config_values_.end()) {
+      return std::unexpected{error::missing_key};
+    }
+    if (const auto* value = std::get_if<T>(&pos->second)) {
+      return *value;
+    }
+    return std::unexpected{error::wrong_type};
   }
 
   /// @brief Retrieves a configuration entry with a fallback value.
   /// @tparam T The value type to retrieve.
   /// @param key The configuration key.
-  /// @param fallback The value to return if the entry doesn't exist or has
-  /// wrong type.
-  /// @return The configuration value or the fallback.
+  /// @param fallback The value to return if there is no entry for the key.
+  /// @return A copy of the value, the fallback if there is no entry for the
+  /// key, or util::error::wrong_type if the entry has another type.
   template <meta::one_of<bool, std::int64_t, double, std::string> T>
-  const T& get_or(const key_type& key, const T& fallback) const {
-    if (auto ptr = try_get<T>(key)) {
-      return *ptr;
+  [[nodiscard]] std::expected<T, std::error_code>
+  get_or(const key_type& key, T fallback) const {
+    auto result = get<T>(key);
+    if (!result && (result.error() == error::missing_key)) {
+      return fallback;
     }
-    return fallback;
+    return result;
   }
 
   /// @brief Retrieves all configuration entries.
@@ -113,24 +131,6 @@ public:
   const dictionary& get_entries() const noexcept;
 
 private:
-  /// @brief Attempts to retrieve a typed configuration entry.
-  /// Internal helper used by get() and get_or().
-  /// @tparam T The value type to retrieve.
-  /// @param key The configuration key.
-  /// @return A const pointer to the value if it exists with correct type,
-  /// nullptr otherwise.
-  template <class T>
-  const T* try_get(const key_type& key) const {
-    if (!config_values_.contains(key)) {
-      return nullptr;
-    }
-    const auto& value = config_values_.at(key);
-    if (std::holds_alternative<T>(value)) {
-      return std::addressof(std::get<T>(value));
-    }
-    return nullptr;
-  }
-
   /// @brief The dictionary containing all configuration values.
   dictionary config_values_;
 };

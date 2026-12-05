@@ -94,8 +94,9 @@ public:
       std::cout << "opening log_file \"" << *file_path << "\"" << std::endl;
       instance().log_file_.open(*file_path);
     }
+    // The logger can't report a wrong type, so it keeps its default
     instance().terminal_logging_
-      = cfg.get_or(config_terminal_output_option.data(), false);
+      = cfg.get_or(config_terminal_output_option.data(), false).value_or(false);
   }
 
   /// @brief Logs a trace-level message.

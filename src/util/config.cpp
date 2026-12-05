@@ -8,14 +8,18 @@
 
 #include "util/config.hpp"
 
+#include "util/error.hpp"
 #include "util/format.hpp"
+#include "util/logger.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <format>
 #include <fstream>
+#include <optional>
 #include <stack>
-#include <stdexcept>
 #include <string_view>
+#include <system_error>
 
 using dictionary = util::config::dictionary;
 
@@ -59,91 +63,128 @@ bool is_integer(std::string_view value) {
   });
 }
 
-template <class T>
-void add_entry(std::string key,
-               std::string_view value,
-               const std::string& line,
-               dictionary& dict) {
-  T t;
-  if (util::parse(value, t)) {
-    dict.emplace(std::move(key), t);
-  } else {
-    throw std::runtime_error{
-      std::format("Error while parsing config line=\"{}\"", line)};
-  }
-}
-
-/// @brief Parses a given line from a config file and adds it to the dictionary
-/// @param prefix  The current prefix of the option
-/// @param line  The line to parse
-/// @param dict  The dictionary to add the parsed entry to
-void parse_line(const std::string& prefix,
-                const std::string& line,
-                dictionary& dict) {
-  const auto parts = util::split(line, '=');
-  if ((parts.size() != 2) || parts.front().empty() || parts.back().empty()) {
-    throw std::runtime_error{
-      std::format("Error while parsing config line=\"{}\"", line)};
-  }
-
-  auto key = prefix;
-  key += parts.front();
-
-  if (is_bool(parts.back())) {
-    dict.emplace(std::move(key), (parts.back() == "true"));
-  } else if (is_double(parts.back())) {
-    add_entry<double>(std::move(key), parts.back(), line, dict);
-  } else if (is_integer(parts.back())) {
-    add_entry<std::int64_t>(std::move(key), parts.back(), line, dict);
-  } else {
-    dict.emplace(std::move(key), std::string{parts.back()});
-  }
-}
-
-dictionary parse_file(const std::string& config_path) {
-  // Parsing state
-  dictionary dict;
-  std::ifstream is{config_path};
-  std::string line;
-  std::string prefix;
-  std::stack<std::size_t> prefix_lengths;
-
-  while (std::getline(is, line)) {
+/// Parses the lines of a config file into a dictionary
+class file_parser {
+public:
+  /// Parses the next line of the file
+  std::error_code parse(std::string line) {
+    ++line_number_;
     // Remove all space characters and skip the line if it is empty
     line = util::remove(line, ' ');
     if (line.empty()) {
-      continue;
+      return {};
     }
-
     // Manage the scope
     if (line.find('{') != std::string::npos) {
       auto new_scope = util::remove(line, '{') + '.';
-      prefix_lengths.push(new_scope.size());
-      prefix.append(new_scope);
-    } else if (line.find('}') != std::string::npos) {
-      if (prefix_lengths.empty()) {
-        throw std::runtime_error{"Unexpected '}' in config"};
-      }
-      prefix.resize(prefix.size() - prefix_lengths.top());
-      prefix_lengths.pop();
-    } else {
-      parse_line(prefix, line, dict);
+      prefix_lengths_.push(new_scope.size());
+      prefix_.append(new_scope);
+      return {};
     }
+    if (line.find('}') != std::string::npos) {
+      if (prefix_lengths_.empty()) {
+        return fail(util::error::unexpected_scope_end, line);
+      }
+      prefix_.resize(prefix_.size() - prefix_lengths_.top());
+      prefix_lengths_.pop();
+      return {};
+    }
+    return parse_entry(line);
   }
-  return dict;
-}
+
+  /// Checks that the file ended in the outermost scope and returns the result
+  std::expected<dictionary, std::error_code> finish() {
+    if (!prefix_lengths_.empty()) {
+      return std::unexpected{fail(util::error::unclosed_scope,
+                                  std::format("{} scope(s) open at end of file",
+                                              prefix_lengths_.size()))};
+    }
+    return std::move(dict_);
+  }
+
+private:
+  std::error_code parse_entry(const std::string& line) {
+    const auto parts = util::split(line, '=');
+    if ((parts.size() != 2) || parts.front().empty() || parts.back().empty()) {
+      return fail(util::error::config_syntax_error, line);
+    }
+    const auto value = parse_value(parts.back());
+    if (!value) {
+      return fail(util::error::config_syntax_error, line);
+    }
+    if (!dict_.emplace(prefix_ + std::string{parts.front()}, *value).second) {
+      return fail(util::error::duplicate_key, line);
+    }
+    return {};
+  }
+
+  static std::optional<util::config::entry_type>
+  parse_value(std::string_view str) {
+    if (is_bool(str)) {
+      return str == "true";
+    }
+    if (is_double(str)) {
+      return parse_number<double>(str);
+    }
+    if (is_integer(str)) {
+      return parse_number<std::int64_t>(str);
+    }
+    return std::string{str};
+  }
+
+  template <class T>
+  static std::optional<util::config::entry_type>
+  parse_number(std::string_view str) {
+    if (T value{}; util::parse(str, value)) {
+      return value;
+    }
+    return std::nullopt;
+  }
+
+  /// Logs the position of the error, which the error code can't carry
+  std::error_code fail(util::error err,
+                       [[maybe_unused]] std::string_view context) {
+    LOG_ERROR("config line ", line_number_, ": ", context);
+    return err;
+  }
+
+  dictionary dict_;
+  std::string prefix_;
+  std::stack<std::size_t> prefix_lengths_;
+  std::size_t line_number_ = 0;
+};
 
 } // namespace
 
 namespace util {
 
-config::config(const std::string& config_path)
-  : config_values_{parse_file(config_path)} {
-  // nop
-}
-
-void config::parse(const std::string& config_path) {
-  config_values_ = parse_file(config_path);
+std::expected<config, std::error_code>
+config::from_file(const std::string& config_path) {
+  std::ifstream is{config_path};
+  if (!is) {
+    const int err = errno;
+    if (err == 0) {
+      return std::unexpected{std::make_error_code(std::errc::io_error)};
+    }
+    return std::unexpected{std::error_code{err, std::system_category()}};
+  }
+  file_parser parser;
+  std::string line;
+  while (std::getline(is, line)) {
+    if (const auto err = parser.parse(std::move(line))) {
+      return std::unexpected{err};
+    }
+  }
+  if (is.bad()) {
+    return std::unexpected{std::make_error_code(std::errc::io_error)};
+  }
+  auto dict = parser.finish();
+  if (!dict) {
+    return std::unexpected{dict.error()};
+  }
+  config result;
+  result.config_values_ = std::move(*dict);
+  return result;
 }
 
 const dictionary& config::get_entries() const noexcept {

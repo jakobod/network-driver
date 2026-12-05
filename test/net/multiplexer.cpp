@@ -20,6 +20,7 @@
 #include "net/socket_manager_factory.hpp"
 
 #include "util/config.hpp"
+#include "util/error.hpp"
 #include "util/intrusive_ptr.hpp"
 
 #include <chrono>
@@ -321,4 +322,20 @@ TEST_F(multiplexer_test, keeps_its_own_config) {
 TEST_F(multiplexer_test, init_twice) {
   EXPECT_EQ(mpx.init(multiplexer::manager_factory{}, util::config{}),
             error::already_initialized);
+}
+
+TEST_F(multiplexer_test, init_rejects_invalid_config) {
+  auto factory = [this](net::socket handle, detail::multiplexer_base* mpx) {
+    return util::make_intrusive<dummy_socket_manager>(handle, mpx, state);
+  };
+  for (const std::int64_t port : {-1, 65536, 1'000'000}) {
+    multiplexer other;
+    util::config cfg;
+    cfg.add_config_entry("multiplexer.port", port);
+    EXPECT_EQ(other.init(factory, cfg), error::invalid_port) << port;
+  }
+  multiplexer other;
+  util::config cfg;
+  cfg.add_config_entry("multiplexer.port", std::string{"x"});
+  EXPECT_EQ(other.init(factory, cfg), util::error::wrong_type);
 }

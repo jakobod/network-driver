@@ -34,6 +34,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <set>
 #include <system_error>
@@ -90,13 +91,31 @@ public:
   /// @param factory Factory function for creating managers for accepted
   /// connections.
   /// @param cfg Configuration parameters (address, port, etc.).
-  /// @return Error on failure, success otherwise.
+  /// @return Error on failure, success otherwise. Besides socket errors:
+  /// error::already_initialized, error::invalid_port if multiplexer.port is
+  /// not in 0..65535, or the util::error of a config entry with a wrong type.
   template <class ManagerBase>
   [[nodiscard]] std::error_code
   init(acceptor_factory factory, const util::config& cfg) {
     LOG_TRACE();
     if (initialized_) {
       return error::already_initialized;
+    }
+    // Read the configuration first, so that a bad entry leaves no state behind
+    const auto enable_tcp = cfg.get_or("multiplexer.enable_tcp", true);
+    if (!enable_tcp) {
+      return enable_tcp.error();
+    }
+    const auto local = cfg.get_or("multiplexer.local", true);
+    if (!local) {
+      return local.error();
+    }
+    const auto port = cfg.get_or<std::int64_t>("multiplexer.port", 0);
+    if (!port) {
+      return port.error();
+    }
+    if ((*port < 0) || (*port > std::numeric_limits<uint16_t>::max())) {
+      return error::invalid_port;
     }
     cfg_ = cfg;
     // Create pollset updater
@@ -114,11 +133,10 @@ public:
       add(std::move(updater), initial);
     }
 
-    if (cfg.get_or("multiplexer.enable_tcp", true)) { // Create Acceptor
+    if (*enable_tcp) { // Create Acceptor
       auto res = net::make_tcp_accept_socket(ip::v4_endpoint(
-        (cfg.get_or("multiplexer.local", true) ? ip::v4_address::localhost
-                                               : ip::v4_address::any),
-        cfg.get_or<std::int64_t>("multiplexer.port", 0)));
+        (*local ? ip::v4_address::localhost : ip::v4_address::any),
+        static_cast<uint16_t>(*port)));
       if (!res) {
         return res.error();
       }

@@ -31,6 +31,16 @@ public:
         return "The port is not a number between 0 and 65535";
       case net::error::openssl_error:
         return "OpenSSL operation failed";
+      case net::error::peer_closed:
+        return "The peer closed the connection";
+      case net::error::closed_by_application:
+        return "The application closed the connection";
+      case net::error::application_failed:
+        return "The application failed without giving a reason";
+      case net::error::submission_failed:
+        return "Could not submit an operation to io_uring";
+      case net::error::internal_pipe_error:
+        return "The command pipe of the multiplexer failed";
     }
     return "Unknown error";
   }

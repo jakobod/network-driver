@@ -8,8 +8,11 @@
 
 #include "util/cli_parser.hpp"
 
+#include "util/assert.hpp"
+#include "util/error.hpp"
+
+#include <algorithm>
 #include <compare>
-#include <iostream>
 #include <span>
 
 using namespace std::string_literals;
@@ -26,10 +29,8 @@ option::option(std::string id,
     longform_{std::move(longform)},
     shortform_{shortform},
     has_value_{has_value} {
-  if ((longform_ == no_longform) && (shortform_ == no_shortform)) {
-    throw std::runtime_error("No long or shortform option set for option \""
-                             + id_ + "\"");
-  }
+  ASSERT((longform_ != no_longform) || (shortform_ != no_shortform),
+         "An option needs a long or a short form");
 }
 
 bool option::operator==(const option& other) const noexcept {
@@ -49,30 +50,36 @@ bool option::operator==(char shortform) const noexcept {
 }
 
 cli_parser& cli_parser::register_option(option opt) {
-  if (std::find(options_.begin(), options_.end(), opt) != options_.end()) {
-    throw std::runtime_error("Option already contained");
-  }
+  ASSERT(std::find(options_.begin(), options_.end(), opt) == options_.end(),
+         "Option already contained");
   options_.push_back(std::move(opt));
   return *this;
 }
 
-void cli_parser::parse(arg_span args) {
+std::error_code cli_parser::parse(arg_span args) {
+  if (args.empty()) {
+    return std::make_error_code(std::errc::invalid_argument);
+  }
   program_name_ = std::string{args.front()};
   // Skip the program name
-
   for (args = args.subspan(1); !args.empty(); args = args.subspan(1)) {
     const std::string_view opt{args.front()};
     // Check wether this is a short/longform option and strip the dashes
+    std::error_code err;
     if (opt.starts_with("--")) {
-      parse_longform_opt(opt.substr(2));
+      err = parse_longform_opt(opt.substr(2));
     } else if (opt.starts_with("-")) {
-      args = parse_shortform_opt(opt.substr(1), args);
+      err = parse_shortform_opt(opt.substr(1), args);
+    }
+    if (err) {
+      return err;
     }
   }
+  return {};
 }
 
-void cli_parser::parse(int argc, const char** argv) {
-  parse(arg_span(argv, argc));
+std::error_code cli_parser::parse(int argc, const char** argv) {
+  return parse(arg_span(argv, static_cast<std::size_t>(std::max(argc, 0))));
 }
 
 const std::string& cli_parser::program_name() const noexcept {
@@ -96,7 +103,16 @@ cli_parser::option_values(const std::string& id) const {
   return parsed_.at(id);
 }
 
-void cli_parser::parse_longform_opt(std::string_view longform) {
+const std::string* cli_parser::find_value(const std::string& id,
+                                          std::size_t pos) const {
+  const auto it = parsed_.find(id);
+  if ((it == parsed_.end()) || (pos >= it->second.size())) {
+    return nullptr;
+  }
+  return &it->second[pos];
+}
+
+std::error_code cli_parser::parse_longform_opt(std::string_view longform) {
   const auto separator = longform.find('=');
   const auto name = longform.substr(0, separator);
   const auto pos
@@ -104,49 +120,44 @@ void cli_parser::parse_longform_opt(std::string_view longform) {
         return (opt.longform_ != no_longform) && (opt.longform_ == name);
       });
   if (pos == options_.end()) {
-    return;
+    return error::unknown_option;
   }
-  parsed_.emplace(pos->id_, string_list{});
-
+  if (pos->has_value_ && (separator == std::string_view::npos)) {
+    return error::missing_option_value;
+  }
+  auto& values = parsed_[pos->id_];
   if (pos->has_value_) {
-    if (separator == std::string_view::npos) {
-      throw std::runtime_error(
-        "Missing an expected argument for longform option \""s
-        + std::string(longform) + "\"");
-    }
-    parsed_.at(pos->id_).emplace_back(longform.substr(separator + 1));
+    values.emplace_back(longform.substr(separator + 1));
   }
+  return {};
 }
 
 // TODO: allow chaining shortform options (-a -b -c -d -e -> -abcde)
-cli_parser::arg_span cli_parser::parse_shortform_opt(std::string_view opt,
-                                                     arg_span args) {
+std::error_code cli_parser::parse_shortform_opt(std::string_view opt,
+                                                arg_span& args) {
   for (; !opt.empty(); opt.remove_prefix(1)) {
-    const auto c = opt.front();
-    const auto pos = std::find(options_.begin(), options_.end(), c);
+    const auto pos = std::find(options_.begin(), options_.end(), opt.front());
     if (pos == options_.end()) {
-      return args;
+      return error::unknown_option;
     }
-    parsed_.emplace(pos->id_, string_list{});
-
-    if (pos->has_value_) {
-      if (opt.size() > 1) {
-        // Treating the following chars as the argument value
-        parsed_.at(pos->id_).emplace_back(opt.substr(1));
-      } else if (opt.size() == 1) {
-        // an argument may have been specified with whitespace (-o option)
-        args = args.subspan(1);
-        if (args.empty() || std::string_view{args.front()}.starts_with("-")) {
-          throw std::runtime_error(
-            "Missing an expected argument for shortform option'"s + c + "'");
-        }
-        parsed_.at(pos->id_).emplace_back(args.front());
-      }
-      break; // Everything after the option was its value
+    auto& values = parsed_[pos->id_];
+    if (!pos->has_value_) {
+      continue;
     }
+    if (opt.size() > 1) {
+      // The following chars are the argument value
+      values.emplace_back(opt.substr(1));
+      return {};
+    }
+    // The argument may have been specified with whitespace (-o option)
+    if ((args.size() < 2) || std::string_view{args[1]}.starts_with("-")) {
+      return error::missing_option_value;
+    }
+    args = args.subspan(1);
+    values.emplace_back(args.front());
+    return {};
   }
-
-  return args;
+  return {};
 }
 
 } // namespace util

@@ -8,13 +8,15 @@
 
 #include "util/config.hpp"
 
+#include "util/error.hpp"
+
 #include "net_test.hpp"
 
 #include <array>
+#include <cerrno>
 #include <cstdio>
 #include <format>
 #include <fstream>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -80,10 +82,10 @@ TEST(config, get) {
   std::int64_t integer{0};
   double floating{0.0};
 
-  ASSERT_NO_THROW(str = *cfg.get<std::string>(key1));
-  ASSERT_NO_THROW(boolean = *cfg.get<bool>(key2));
-  ASSERT_NO_THROW(integer = *cfg.get<std::int64_t>(key3));
-  ASSERT_NO_THROW(floating = *cfg.get<double>(key4));
+  str = cfg.get<std::string>(key1).value();
+  boolean = cfg.get<bool>(key2).value();
+  integer = cfg.get<std::int64_t>(key3).value();
+  floating = cfg.get<double>(key4).value();
 
   //
   EXPECT_EQ(str, "value1"s);
@@ -92,8 +94,9 @@ TEST(config, get) {
   EXPECT_EQ(floating, 1234.5678);
 
   // Check that the error cases are handled correctly
-  ASSERT_EQ(cfg.get<bool>("non_existent_key"), nullptr);
-  ASSERT_EQ(cfg.get<bool>(key1), nullptr);
+  EXPECT_EQ(cfg.get<bool>("non_existent_key").error(),
+            util::error::missing_key);
+  EXPECT_EQ(cfg.get<bool>(key1).error(), util::error::wrong_type);
 }
 
 TEST(config, get_or) {
@@ -101,15 +104,20 @@ TEST(config, get_or) {
 
   // Check that the contained values are returned correctly
   EXPECT_EQ(cfg.get_or(key1, "other"s), "value1"s);
-  EXPECT_TRUE(cfg.get_or(key2, false));
+  EXPECT_EQ(cfg.get_or(key2, false), true);
   EXPECT_EQ(cfg.get_or(key3, std::int64_t{42}), std::int64_t{123456789});
   EXPECT_EQ(cfg.get_or(key4, 42.69), 1234.5678);
 
   // Check the fallback cases
   EXPECT_EQ(cfg.get_or("non_existent_key", "other"s), "other"s);
-  EXPECT_FALSE(cfg.get_or("non_existent_key", false));
+  EXPECT_EQ(cfg.get_or("non_existent_key", false), false);
   EXPECT_EQ(cfg.get_or("non_existent_key", std::int64_t{42}), std::int64_t{42});
   EXPECT_EQ(cfg.get_or("non_existent_key", 42.69), 42.69);
+
+  // A wrong type is an error, not a reason to fall back
+  const auto wrong = cfg.get_or(key1, 42.69);
+  ASSERT_FALSE(wrong);
+  EXPECT_EQ(wrong.error(), util::error::wrong_type);
 }
 
 TEST(config, has_entry) {
@@ -135,46 +143,68 @@ TEST(config, parse) {
     }
   )"};
 
-  util::config cfg;
-  ASSERT_NO_THROW(cfg.parse(file.path_));
+  const auto cfg = config::from_file(file.path_);
+  ASSERT_TRUE(cfg);
 
-  EXPECT_EQ(*cfg.get<std::string>("key1"), "value1"s);
-  EXPECT_TRUE(*cfg.get<bool>("test.key2"));
-  EXPECT_EQ(*cfg.get<std::int64_t>("test.key3"), std::int64_t{123456789});
-  EXPECT_EQ(*cfg.get<double>("test.key4"), 42.69);
+  EXPECT_EQ(*cfg->get<std::string>("key1"), "value1"s);
+  EXPECT_TRUE(*cfg->get<bool>("test.key2"));
+  EXPECT_EQ(*cfg->get<std::int64_t>("test.key3"), std::int64_t{123456789});
+  EXPECT_EQ(*cfg->get<double>("test.key4"), 42.69);
 }
 
 TEST(config, parse_negative_numbers) {
   const temp_file file{"/tmp/config_negative.cfg", "a = -5\nb = -1.5\n"};
-  util::config cfg;
-  ASSERT_NO_THROW(cfg.parse(file.path_));
-  ASSERT_TRUE(cfg.has_entry<std::int64_t>("a"));
-  EXPECT_EQ(*cfg.get<std::int64_t>("a"), -5);
-  ASSERT_TRUE(cfg.has_entry<double>("b"));
-  EXPECT_EQ(*cfg.get<double>("b"), -1.5);
+  const auto cfg = config::from_file(file.path_);
+  ASSERT_TRUE(cfg);
+  ASSERT_TRUE(cfg->has_entry<std::int64_t>("a"));
+  EXPECT_EQ(*cfg->get<std::int64_t>("a"), -5);
+  ASSERT_TRUE(cfg->has_entry<double>("b"));
+  EXPECT_EQ(*cfg->get<double>("b"), -1.5);
 }
 
-TEST(config, parse_unbalanced_scope) {
-  const temp_file file{"/tmp/config_unbalanced.cfg", "}\n"};
-  util::config cfg;
-  EXPECT_ANY_THROW(cfg.parse(file.path_));
+TEST(config, parse_nested_scopes) {
+  const temp_file file{"/tmp/config_nested.cfg",
+                       "a {\n b {\n c = 1\n }\n d = 2\n}\ne = 3\n"};
+  const auto cfg = config::from_file(file.path_);
+  ASSERT_TRUE(cfg);
+  EXPECT_EQ(*cfg->get<std::int64_t>("a.b.c"), 1);
+  EXPECT_EQ(*cfg->get<std::int64_t>("a.d"), 2);
+  EXPECT_EQ(*cfg->get<std::int64_t>("e"), 3);
 }
 
-TEST(config, parse_errors_throw_with_reason) {
-  const std::pair<const char*, const char*> cases[] = {
-    {"}\n", "Unexpected '}' in config"},
-    {"a=\n", "Error while parsing config line=\"a=\""},
-    {"a=99999999999999999999999\n",
-     "Error while parsing config line=\"a=99999999999999999999999\""},
+TEST(config, parse_errors) {
+  const std::pair<const char*, util::error> cases[] = {
+    {"}\n", util::error::unexpected_scope_end},
+    {"a {\n}\n}\n", util::error::unexpected_scope_end},
+    {"a {\nb = 1\n", util::error::unclosed_scope},
+    {"a {\nb {\n}\n", util::error::unclosed_scope},
+    {"a=\n", util::error::config_syntax_error},
+    {"=a\n", util::error::config_syntax_error},
+    {"a=b=c\n", util::error::config_syntax_error},
+    {"just a line\n", util::error::config_syntax_error},
+    {"a=99999999999999999999999\n", util::error::config_syntax_error},
+    {"a = 1\na = 2\n", util::error::duplicate_key},
+    {"a = 1\nb {\na = 2\n}\n}\n", util::error::unexpected_scope_end},
+    {"a {\nb = 1\nb = 2\n}\n", util::error::duplicate_key},
   };
-  for (const auto& [content, reason] : cases) {
+  for (const auto& [content, err] : cases) {
     const temp_file file{"/tmp/config_reason.cfg", content};
-    util::config cfg;
-    try {
-      cfg.parse(file.path_);
-      ADD_FAILURE() << content << " did not throw";
-    } catch (const std::runtime_error& err) {
-      EXPECT_STREQ(err.what(), reason) << content;
-    }
+    const auto cfg = config::from_file(file.path_);
+    ASSERT_FALSE(cfg) << content;
+    EXPECT_EQ(cfg.error(), err) << content << ": " << cfg.error().message();
   }
+}
+
+TEST(config, same_key_in_different_scopes_is_no_duplicate) {
+  const temp_file file{"/tmp/config_scopes.cfg", "a = 1\nb {\na = 2\n}\n"};
+  const auto cfg = config::from_file(file.path_);
+  ASSERT_TRUE(cfg);
+  EXPECT_EQ(*cfg->get<std::int64_t>("a"), 1);
+  EXPECT_EQ(*cfg->get<std::int64_t>("b.a"), 2);
+}
+
+TEST(config, missing_file_returns_errno) {
+  const auto cfg = config::from_file("/nonexistent/dir/config.cfg");
+  ASSERT_FALSE(cfg);
+  EXPECT_EQ(cfg.error(), std::error_code(ENOENT, std::system_category()));
 }

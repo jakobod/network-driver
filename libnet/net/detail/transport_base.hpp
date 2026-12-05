@@ -16,6 +16,7 @@
 #include "util/byte_buffer.hpp"
 #include "util/config.hpp"
 
+#include <cstdint>
 #include <deque>
 #include <system_error>
 
@@ -31,18 +32,28 @@ public:
   /// @brief Initializes the transport_base layer with configuration.
   /// Sets up tuneable parameters from the configuration object.
   /// @param cfg The configuration object with transport_base settings.
-  /// @return An error if initialization fails, success otherwise.
+  /// @return util::error::wrong_type if a setting has another type than an
+  /// integer, success otherwise.
   [[nodiscard]] std::error_code init(const util::config& cfg) {
-    max_consecutive_fetches_ = cfg.get_or("transport.max-consecutive-fetches",
-                                          std::int64_t{10});
-    max_consecutive_reads_ = cfg.get_or("transport.max-consecutive-reads",
-                                        std::int64_t{20});
-    max_consecutive_writes_ = cfg.get_or("transport.max-consecutive-writes",
-                                         std::int64_t{20});
-    max_enqueued_bytes_ = cfg.get_or("transport.max-enqueued-bytes",
-                                     std::int64_t{10'000});
-    max_cached_write_buffers_ = cfg.get_or("transport.max-cached-write-buffers",
-                                           std::int64_t{10});
+    struct setting {
+      const char* key;
+      std::int64_t fallback;
+      size_t* member;
+    };
+    const setting settings[] = {
+      {"transport.max-consecutive-fetches", 10, &max_consecutive_fetches_},
+      {"transport.max-consecutive-reads", 20, &max_consecutive_reads_},
+      {"transport.max-consecutive-writes", 20, &max_consecutive_writes_},
+      {"transport.max-enqueued-bytes", 10'000, &max_enqueued_bytes_},
+      {"transport.max-cached-write-buffers", 10, &max_cached_write_buffers_},
+    };
+    for (const auto& [key, fallback, member] : settings) {
+      const auto value = cfg.get_or(key, fallback);
+      if (!value) {
+        return value.error();
+      }
+      *member = static_cast<size_t>(*value);
+    }
     return {};
   }
 

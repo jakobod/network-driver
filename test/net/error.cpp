@@ -48,5 +48,15 @@ TEST(error_test, messages) {
             "The port is not a number between 0 and 65535");
   EXPECT_EQ(std::error_code{error::openssl_error}.message(),
             "OpenSSL operation failed");
+  EXPECT_EQ(std::error_code{error::peer_closed}.message(),
+            "The peer closed the connection");
+  EXPECT_EQ(std::error_code{error::closed_by_application}.message(),
+            "The application closed the connection");
+  EXPECT_EQ(std::error_code{error::application_failed}.message(),
+            "The application failed without giving a reason");
+  EXPECT_EQ(std::error_code{error::submission_failed}.message(),
+            "Could not submit an operation to io_uring");
+  EXPECT_EQ(std::error_code{error::internal_pipe_error}.message(),
+            "The command pipe of the multiplexer failed");
   EXPECT_EQ(error_category().message(0), "Unknown error");
 }

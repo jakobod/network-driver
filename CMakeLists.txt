@@ -71,6 +71,7 @@ set(LIB_NET_SOURCES
   src/net/error.cpp
   src/net/multiplexer.cpp
   src/net/operation.cpp
+  src/net/severity.cpp
   src/net/uri.cpp
 
   src/net/detail/acceptor.cpp
@@ -100,6 +101,7 @@ set(LIB_NET_SOURCES
   src/util/binary_serializer.cpp
   src/util/cli_parser.cpp
   src/util/config.cpp
+  src/util/error.cpp
   src/util/format.cpp
 )
 
@@ -161,6 +163,7 @@ if (LIB_NET_ENABLE_TESTS)
     test/net/datagram_socket.cpp
     test/net/error.cpp
     test/net/multiplexer.cpp
+    test/net/severity.cpp
     test/net/socket_guard.cpp
     test/net/tcp_socket.cpp
     test/net/udp_datagram_socket.cpp
@@ -182,6 +185,7 @@ if (LIB_NET_ENABLE_TESTS)
     test/util/binary_serializer.cpp
     test/util/cli_parser.cpp
     test/util/config.cpp
+    test/util/error.cpp
     test/util/format.cpp
     test/util/intrusive_ptr.cpp
     test/util/ref_counted.cpp

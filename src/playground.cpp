@@ -49,10 +49,8 @@ static_assert(net::application<mirror_application, mirror_transport>);
 
 int main(int, const char**) {
   util::config cfg;
-  // try {
-  //   cfg.parse("config.cfg");
-  // } catch (const std::runtime_error& err) {
-  //   // LOG_ERROR(err.what());
+  // if (auto parsed = util::config::from_file("config.cfg")) {
+  //   cfg = std::move(*parsed);
   // }
   LOG_INIT(cfg);
   auto factory = [](net::socket handle, net::detail::multiplexer_base* mpx) {

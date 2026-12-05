@@ -29,6 +29,16 @@ enum class error : int {
   /// Reserved for the TLS transport, which is planned to return; keep it
   /// although nothing uses it yet.
   openssl_error,
+  /// The peer closed the connection.
+  peer_closed,
+  /// The application closed the connection.
+  closed_by_application,
+  /// The application failed without giving a reason.
+  application_failed,
+  /// An operation could not be submitted to io_uring.
+  submission_failed,
+  /// The command pipe of the multiplexer failed.
+  internal_pipe_error,
 };
 
 /// @brief Returns the category of the errors in net::error.
