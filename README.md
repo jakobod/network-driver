@@ -35,16 +35,15 @@ build/linux/lib_net_test
 There are many tests bundled with this project, but they may not provide a good base to start. Have a look at my [benchmark](https://github.com/jakobod/network-driver-benchmark) repo where I actually put the whole stack to some use. 
 
 
+# Features
+- Multithreaded epoll implementation (kqueue on macOS)
+- io_uring implementation (Linux only, enabled with `./configure --enable-uring`)
+- Stream and datagram transports
+- Logging, configurable with `./configure --log-level=LEVEL`
+
 # TODO
-- [ ] datagram_transport
-
-- [x] multithreaded epoll implementation
-  - [ ] Check for race-conditions?!
-- [ ] io_uring implementation
+- [ ] Check for race-conditions?!
 - [ ] EBPF?! - https://www.nginx.com/blog/our-roadmap-quic-http-3-support-nginx/
-
-- [ ] Logging utility?
-  - Should be configurable from the cmake scaffold
 
 # Interesting Links
 - https://idea.popcount.org/2017-02-20-epoll-is-fundamentally-broken-12/
