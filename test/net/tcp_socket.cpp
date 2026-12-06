@@ -107,6 +107,7 @@ TEST(tcp_socket_test, accept_failure) {
 TEST(tcp_socket_test, is_temporary) {
   EXPECT_TRUE(is_temporary({EAGAIN, std::system_category()}));
   EXPECT_TRUE(is_temporary({EWOULDBLOCK, std::system_category()}));
+  EXPECT_TRUE(is_temporary({EINTR, std::system_category()}));
   EXPECT_FALSE(is_temporary({ECONNRESET, std::system_category()}));
   EXPECT_FALSE(is_temporary({}));
   EXPECT_FALSE(is_temporary(error::invalid_port));

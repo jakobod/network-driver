@@ -12,6 +12,10 @@
 
 #include "net/detail/datagram_endpoint_wrapper.hpp"
 
+#include "net/manager_result.hpp"
+
+#include "util/logger.hpp"
+
 #include <algorithm>
 #include <functional>
 #include <ranges>
@@ -20,6 +24,11 @@
 
 namespace net::detail {
 
+/// @brief Runs one application per peer on a shared datagram socket.
+/// A failing application closes only its peer: it gets its close reason via
+/// its optional handle_close, and the next datagram from the same endpoint
+/// starts a new application. When the socket closes, every application gets
+/// the reason of the socket.
 template <class NextLayer>
 class datagram_dispatcher {
   template <class Parent>
@@ -83,12 +92,21 @@ public:
     return {};
   }
 
+  /// @brief Lets the application of every peer produce data. A failing
+  /// application only removes its peer.
+  /// @param parent The transport.
+  /// @return manager_result::ok.
   manager_result produce(auto& parent) {
     parent_wrapper wrapper{parent, *this};
-    for (auto it = layers_.begin(); it != layers_.end();) {
+    for (auto it = layers_.begin(); !closed() && (it != layers_.end());) {
       const auto current = it++;
-      if (current->second.produce(wrapper) == manager_result::error) {
-        remove_peer(current->first);
+      const auto verdict = current->second.produce(wrapper);
+      if (closed()) {
+        break;
+      }
+      if (verdict == manager_result::error) {
+        current->second.apply_error_default();
+        remove_peer(wrapper, current->first);
       }
     }
     return manager_result::ok;
@@ -102,58 +120,128 @@ public:
 
   /// @brief Passes the datagram to the application of the sending peer.
   /// A failing application only removes its peer, never the shared socket.
+  /// @param parent The transport.
+  /// @param data The received datagram.
+  /// @param ep The sender of the datagram.
+  /// @return manager_result::ok.
   manager_result
   consume(auto& parent, util::const_byte_span data, net::ip::v4_endpoint ep) {
+    if (closed()) {
+      return manager_result::ok;
+    }
     parent_wrapper wrapper{parent, *this};
     auto* layer = next_layer(wrapper, ep);
-    if (!layer
-        || (layer->consume(wrapper, data, ep) == manager_result::error)) {
-      remove_peer(ep);
+    if (layer == nullptr) {
+      return manager_result::ok;
+    }
+    const auto verdict = layer->consume(wrapper, data, ep);
+    if (!closed() && (verdict == manager_result::error)) {
+      layer->apply_error_default();
+      remove_peer(wrapper, ep);
     }
     return manager_result::ok;
   }
 
+  /// @brief Passes a timeout to the application of the peer that set it. A
+  /// failing application only removes its peer.
+  /// @param parent The transport.
+  /// @param id The id of the timeout.
+  /// @return manager_result::ok.
   manager_result handle_timeout(auto& parent, uint64_t id) {
+    if (closed()) {
+      return manager_result::ok;
+    }
     const auto timeout = timeouts_.find(id);
     if (timeout == timeouts_.end()) {
       return manager_result::ok; // The peer has been removed in the meantime
     }
     const auto ep = timeout->second;
     timeouts_.erase(timeout);
+    const auto layer = layers_.find(ep);
+    if (layer == layers_.end()) {
+      return manager_result::ok;
+    }
 
     parent_wrapper wrapper{parent, *this};
-    if (layers_.at(ep).handle_timeout(wrapper, id) == manager_result::error) {
-      remove_peer(ep);
+    const auto verdict = layer->second.handle_timeout(wrapper, id);
+    if (!closed() && (verdict == manager_result::error)) {
+      layer->second.apply_error_default();
+      remove_peer(wrapper, ep);
     }
     return manager_result::ok;
   }
 
+  /// @brief Passes the close of the socket to the application of every peer.
+  /// The peers are not freed, as this can run while one of their callbacks
+  /// is on the stack. Afterwards, the dispatcher ignores every call.
+  /// @param parent The transport.
+  /// @param reason Why the socket closed. Must not be {}.
+  void handle_close(auto& parent, std::error_code reason) noexcept {
+    if (closed()) {
+      return;
+    }
+    close_reason_ = reason;
+    parent_wrapper wrapper{parent, *this};
+    for (auto& entry : layers_) {
+      close_peer(wrapper, entry.second);
+    }
+  }
+
 private:
-  datagram_endpoint_wrapper<NextLayer>* next_layer(auto& wrapper,
-                                                   net::ip::v4_endpoint ep) {
+  using peer_type = datagram_endpoint_wrapper<NextLayer>;
+
+  /// Whether the socket closed, i.e., handle_close was called
+  bool closed() const noexcept { return static_cast<bool>(close_reason_); }
+
+  /// Returns the peer of the endpoint, creates it if there is none yet. Returns
+  /// nullptr if its init fails, or if the socket closed during the init.
+  peer_type* next_layer(auto& wrapper, net::ip::v4_endpoint ep) {
     if (const auto it = layers_.find(ep); it != layers_.end()) {
       return &it->second;
     }
     auto& layer = layers_.try_emplace(ep, ep, factory_()).first->second;
-    if ([[maybe_unused]] auto err = layer.init(wrapper, *cfg_)) {
+    if (auto err = layer.init(wrapper, *cfg_)) {
       LOG_ERROR("Failed to initialize new endpoint ",
                 NET_ARG2("err", err.message()));
+      // Removes the timeouts set during the init, but tells the application
+      // nothing, as its init failed
+      layer.record_close_reason(err);
+      remove_peer(wrapper, ep);
+      return nullptr;
+    }
+    if (closed()) {
+      // The application missed the close of all peers during its init
+      close_peer(wrapper, layer);
       return nullptr;
     }
     return &layer;
   }
 
-  // Takes a copy, as the endpoint may be the key of the removed entry
-  void remove_peer(const net::ip::v4_endpoint ep) {
-    std::erase_if(timeouts_, [&ep](const auto& p) { return p.second == ep; });
-    layers_.erase(ep);
+  /// Passes the close of the socket to the application of a peer
+  void close_peer(auto& wrapper, peer_type& peer) {
+    peer.record_close_reason(close_reason_);
+    peer.handle_close(wrapper, peer.close_reason());
   }
 
-  std::unordered_map<net::ip::v4_endpoint, datagram_endpoint_wrapper<NextLayer>>
-    layers_;
+  /// Removes a peer and passes its close reason to its application. Takes a
+  /// copy of the endpoint, as it may be the key of the removed entry.
+  void remove_peer(auto& wrapper, const net::ip::v4_endpoint ep) {
+    auto node = layers_.extract(ep);
+    if (node.empty()) {
+      return;
+    }
+    std::erase_if(timeouts_, [ep](const auto& p) { return p.second == ep; });
+    // A closed peer sets no timeouts, so none can reach the next peer of the
+    // endpoint
+    auto& peer = node.mapped();
+    peer.handle_close(wrapper, peer.close_reason());
+  }
+
+  std::unordered_map<net::ip::v4_endpoint, peer_type> layers_;
   std::unordered_map<std::uint64_t, net::ip::v4_endpoint> timeouts_;
   const util::config* cfg_{nullptr};
   application_factory_type factory_;
+  std::error_code close_reason_; ///< Why the socket closed, {} while open
 };
 
 } // namespace net::detail

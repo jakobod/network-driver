@@ -11,6 +11,7 @@
 #include "net/fwd.hpp"
 
 #include "net/detail/event_handler.hpp"
+#include "net/detail/layered_transport.hpp"
 #include "net/detail/multiplexer_base.hpp"
 #include "net/detail/transport_base.hpp"
 #if defined(LIB_NET_URING)
@@ -18,6 +19,7 @@
 #  include "net/detail/uring_multiplexer.hpp"
 #endif
 
+#include "net/error.hpp"
 #include "net/manager_result.hpp"
 #include "net/receive_policy.hpp"
 
@@ -87,7 +89,13 @@ struct datagram {
 /// protocol handlers on top through the NextLayer template parameter.
 /// @tparam NextLayer The upper protocol layer to stack on this transport.
 template <class ManagerBase, class NextLayer>
-class datagram_transport : public transport_base, public ManagerBase {
+class datagram_transport
+  : public layered_transport<datagram_transport<ManagerBase, NextLayer>,
+                             ManagerBase,
+                             NextLayer> {
+  using layered_base
+    = layered_transport<datagram_transport, ManagerBase, NextLayer>;
+
 protected:
   /// Maximum payload of a UDP datagram, i.e., received data is never truncated
   static constexpr std::size_t max_datagram_size = 65'507;
@@ -103,31 +111,9 @@ public:
   datagram_transport(udp_datagram_socket handle,
                      detail::multiplexer_base* mpx,
                      Args&&... args)
-    : ManagerBase{handle, mpx}, next_layer_{std::forward<Args>(args)...} {
+    : layered_base{handle, mpx, std::forward<Args>(args)...} {
     LOG_DEBUG("Creating datagram_transport with ", NET_ARG2("id", handle.id));
     read_buffer_.resize(max_datagram_size);
-  }
-
-  /// @brief Initializes the transport with configuration.
-  /// Sets the socket to non-blocking mode and initializes the next layer.
-  /// @param cfg The configuration object.
-  /// @return An error if initialization fails, success otherwise.
-  [[nodiscard]] std::error_code init(const util::config& cfg) override {
-    LOG_DEBUG("init datagram_transport with ",
-              NET_ARG2("socket", manager_base::handle().id));
-    if (auto err = ManagerBase::init(cfg)) {
-      return err;
-    }
-    if (auto err = transport_base::init(cfg)) {
-      return err;
-    }
-    return next_layer_.init(*this, cfg);
-  }
-
-  // -- manager_base API -------------------------------------------------------
-
-  manager_result handle_timeout(uint64_t id) override {
-    return next_layer_.handle_timeout(*this, id);
   }
 
   // -- transport_base API -----------------------------------------------------
@@ -153,40 +139,54 @@ public:
   }
 
 protected:
+  /// @brief Handles the result of receiving a datagram into read_buffer().
+  /// A failed read closes the socket, and with it every peer.
+  /// @param ep The sender of the datagram.
+  /// @param read_res The size of the datagram, negative on failure.
+  /// @param err The error of a failed read, {} otherwise.
+  /// @return The verdict for the multiplexer.
   manager_result handle_read_result(const net::ip::v4_endpoint& ep,
-                                    std::ptrdiff_t read_res) {
+                                    std::ptrdiff_t read_res,
+                                    std::error_code err) {
     if (read_res < 0) {
-      // Check whether the error is temporary, i.e., EAGAIN
-      return last_socket_error_is_temporary() ? manager_result::temporary_error
-                                              : manager_result::error;
-    } else {
-      LOG_DEBUG("Read ",
-                read_res,
-                " bytes from ",
-                NET_ARG2("socket", manager_base::handle().id));
-      const auto consume_result = next_layer_.consume(
-        *this,
-        util::const_byte_span{read_buffer_.buf_.data(),
-                              static_cast<std::size_t>(read_res)},
-        ep);
-      return (consume_result == manager_result::error) ? manager_result::error
-                                                       : manager_result::ok;
+      return is_temporary(err) ? manager_result::temporary_error
+                               : manager_base::fail(err);
     }
+    LOG_DEBUG("Read ",
+              read_res,
+              " bytes from ",
+              NET_ARG2("socket", manager_base::handle().id));
+    const auto consume_result = next_layer_.consume(
+      *this,
+      util::const_byte_span{read_buffer_.buf_.data(),
+                            static_cast<std::size_t>(read_res)},
+      ep);
+    if (manager_base::closed() || (consume_result == manager_result::error)) {
+      return manager_result::error;
+    }
+    return manager_result::ok;
   }
 
+  /// @brief Handles the result of sending the datagram at `it`.
+  /// A datagram that fails to send for good is dropped with a warning, as the
+  /// socket stays usable for the other peers.
+  /// @param write_res The number of bytes sent, negative on failure.
+  /// @param err The error of a failed send, {} otherwise.
+  /// @param it The sent datagram.
+  /// @return The verdict for the multiplexer and the datagram after the sent
+  /// one, which is removed from the queue unless the error is temporary.
   std::pair<manager_result, write_queue_type::iterator>
-  handle_write_result(int write_res, write_queue_type::iterator it) {
+  handle_write_result(std::ptrdiff_t write_res,
+                      std::error_code err,
+                      write_queue_type::iterator it) {
     if (write_res < 0) {
-      if (last_socket_error_is_temporary()) {
+      if (is_temporary(err)) {
         it->currently_submitted_ = false;
         return std::make_pair(manager_result::temporary_error,
                               write_queue_.end());
       }
-      // Only concerns this datagram, the socket is still usable for other peers
-      LOG_WARNING("Dropping datagram to ",
-                  to_string(it->ep_),
-                  ": ",
-                  last_socket_error_as_string());
+      LOG_WARNING(
+        "Dropping datagram to ", to_string(it->ep_), ": ", err.message());
     }
     LOG_DEBUG("Wrote ",
               write_res,
@@ -203,12 +203,19 @@ protected:
     return (write_queue_.empty() && !next_layer_.has_more_data());
   }
 
+  /// @brief Lets the application produce data until the write queue is full.
+  /// @return manager_result::error if producing closed the transport,
+  /// manager_result::done if nothing is left to write, manager_result::ok
+  /// otherwise.
   manager_result fetch_more_data() {
     size_t i = 0;
     while ((num_enqueued_bytes_ < transport_base::max_enqueued_bytes_)
            && (i < transport_base::max_consecutive_fetches_)) {
       if (next_layer_.has_more_data()) {
         next_layer_.produce(*this);
+        if (manager_base::closed()) {
+          return manager_result::error;
+        }
       } else {
         break;
       }
@@ -226,7 +233,7 @@ protected:
   write_queue_type& write_queue() noexcept { return write_queue_; }
 
 protected:
-  NextLayer next_layer_;
+  using layered_base::next_layer_;
 
   size_t num_enqueued_bytes_{0};
 
@@ -252,10 +259,10 @@ public:
     LOG_DEBUG("handle read_event on ",
               NET_ARG2("socket", manager_base::handle().id));
     for (size_t i = 0; i < base::max_consecutive_reads_; ++i) {
-      const auto read_res = read(base::template handle<udp_datagram_socket>(),
-                                 base::read_buffer());
-      const auto verdict = base::handle_read_result(read_res.first,
-                                                    read_res.second);
+      const auto [ep, read_res] = read(
+        base::template handle<udp_datagram_socket>(), base::read_buffer());
+      const auto err = base::call_error(read_res);
+      const auto verdict = base::handle_read_result(ep, read_res, err);
       if (verdict != manager_result::ok) {
         return verdict;
       }
@@ -271,8 +278,9 @@ public:
     size_t num_consecutive_writes = 0;
     do {
       // Trigger the next layers to generate some data to write
-      if (base::fetch_more_data() == manager_result::done) {
-        return manager_result::done;
+      if (const auto fetched = base::fetch_more_data();
+          fetched != manager_result::ok) {
+        return fetched;
       }
       auto it = base::write_queue_.begin();
       while (it != base::write_queue_.end()) {
@@ -281,7 +289,8 @@ public:
           = write(manager_base::handle<udp_datagram_socket>(),
                   datagram.buf_,
                   datagram.ep_);
-        auto [verdict, new_it] = base::handle_write_result(write_res, it);
+        const auto err = base::call_error(write_res);
+        auto [verdict, new_it] = base::handle_write_result(write_res, err, it);
         if ((verdict == manager_result::error)
             || (verdict == manager_result::temporary_error)) {
           return verdict;
@@ -309,21 +318,28 @@ class datagram_transport_impl<uring_manager, NextLayer>
 public:
   using base::base;
 
+  /// @brief Submits the first operation for `op`.
+  /// For writing, it submits the queued datagrams, or a poll if nothing is
+  /// queued, so that the application produces data only once the poll
+  /// completes, and never while one of its callbacks enqueues.
+  /// @param op operation::read or operation::write.
+  /// @return manager_result::ok, or manager_result::error with the close
+  /// reason recorded if submitting failed.
   manager_result enable(operation op) override {
     switch (op) {
-      case operation::read: {
-        auto [success, submission_id]
-          = manager_base::mpx<uring_multiplexer>()->submit_recvmsg(
-            *this, base::dgram());
-        return success ? manager_result::ok : manager_result::error;
-      }
+      case operation::read:
+        return submit_recvmsg();
       case operation::write:
-        return submit_datagrams();
-
+        if (!base::write_queue_.empty()) {
+          return submit_queued_datagrams();
+        }
+        return uring_manager::submitted(manager_base::mpx<uring_multiplexer>()
+                                          ->submit_poll_write(*this)
+                                          .first);
       default:
-        LOG_ERROR("pollset_updater enabled for operation other than "
-                  "operation::read/operation::write");
-        return manager_result::error;
+        ASSERT(false, "Datagram transport enabled for an unexpected operation");
+        return manager_base::fail(
+          std::make_error_code(std::errc::operation_not_supported));
     }
   }
 
@@ -336,24 +352,26 @@ public:
               NET_ARG(res),
               " on ",
               NET_ARG2("handle", manager_base::handle().id));
+    const auto err = base::completion_error(res);
     switch (op) {
       case operation::read: {
         // the recvmsg submission only submits the sockaddr_in struct in the
         // datagram and does not directly decode the source addr - hence passing
         // the addr_ directly, instead of the ep_.
-        const auto verdict = base::handle_read_result(base::dgram().addr_, res);
+        const auto verdict
+          = base::handle_read_result(base::dgram().addr_, res, err);
         if (verdict == manager_result::temporary_error) {
-          manager_base::mpx<uring_multiplexer>()->submit_poll_read(*this);
-          return manager_result::temporary_error;
-        } else if (verdict != manager_result::ok) {
+          return uring_manager::submitted(manager_base::mpx<uring_multiplexer>()
+                                            ->submit_poll_read(*this)
+                                            .first);
+        }
+        if (verdict != manager_result::ok) {
           return verdict;
         }
+        return submit_recvmsg();
       }
-        [[fallthrough]];
       case operation::poll_read:
-        manager_base::mpx<uring_multiplexer>()->submit_recvmsg(*this,
-                                                               base::dgram());
-        return manager_result::ok;
+        return submit_recvmsg();
 
       case operation::write: {
         auto it = std::ranges::find_if(base::write_queue_,
@@ -363,41 +381,52 @@ public:
         if (it == base::write_queue_.end()) {
           return manager_result::error;
         }
-        const auto [verdict, _] = base::handle_write_result(res, it);
+        const auto [verdict, _] = base::handle_write_result(res, err, it);
         if (verdict == manager_result::temporary_error) {
-          manager_base::mpx<uring_multiplexer>()->submit_poll_write(*this);
-          return manager_result::temporary_error;
-        } else if (verdict != manager_result::ok) {
-          // Either actually an error or done
+          return uring_manager::submitted(manager_base::mpx<uring_multiplexer>()
+                                            ->submit_poll_write(*this)
+                                            .first);
+        }
+        if (verdict != manager_result::ok) {
           return verdict;
         }
+        return write_more();
       }
-        [[fallthrough]];
       case operation::poll_write:
-        return submit_datagrams();
+        return write_more();
 
       default:
-        LOG_ERROR(NET_ARG(op), " not handled by uring_datagram_transport");
-        return manager_result::error;
+        ASSERT(false, "Datagram transport completed an unexpected operation");
+        return manager_base::fail(
+          std::make_error_code(std::errc::operation_not_supported));
     }
   }
 
 private:
-  manager_result submit_datagrams() {
-    base::fetch_more_data();
-    if (base::done_writing()) {
-      return manager_result::done;
-    }
+  manager_result submit_recvmsg() {
+    return uring_manager::submitted(manager_base::mpx<uring_multiplexer>()
+                                      ->submit_recvmsg(*this, base::dgram())
+                                      .first);
+  }
 
+  /// Lets the application produce more data and submits what is queued
+  manager_result write_more() {
+    if (const auto fetched = base::fetch_more_data();
+        fetched != manager_result::ok) {
+      return fetched;
+    }
+    return submit_queued_datagrams();
+  }
+
+  manager_result submit_queued_datagrams() {
     for (auto& datagram : base::write_queue_) {
       if (!datagram.currently_submitted_) {
         const auto [success, submission_id]
           = manager_base::mpx<uring_multiplexer>()->submit_sendmsg(*this,
                                                                    datagram);
         if (!success) {
-          return manager_result::error;
+          return manager_base::fail(error::submission_failed);
         }
-
         datagram.id_ = submission_id;
         datagram.currently_submitted_ = true;
       }

@@ -20,6 +20,10 @@
 namespace net {
 
 /// @brief Models an application that can be stacked on a stream transport.
+///
+/// To close its connection because of a problem, a callback returns
+/// `parent.fail(code)`, which reports `code` as the close reason. Returning
+/// manager_result::error without fail() reports net::error::application_failed.
 /// @tparam App The application type.
 /// @tparam Parent The layer below the application, i.e., the type that is
 /// passed as `parent` to the member functions.
@@ -41,5 +45,35 @@ concept application = requires(App& app,
   /// Handles timeout events with the given timeout ID.
   { app.handle_timeout(parent, timeout_id) } -> std::same_as<manager_result>;
 };
+
+/// @brief Models an application that wants to know why its connection closed,
+/// via the optional member `void handle_close(Parent& parent, std::error_code
+/// reason)`.
+///
+/// - It is called exactly once, and only if the application's init()
+///   succeeded. After it, the application gets no further calls. It is not
+///   called if the connection is still open when the multiplexer is
+///   destroyed.
+/// - `reason` is never {}. Compare it with net::severity: an abnormal end is
+///   `reason != net::severity::info`, a hard failure is
+///   `reason == net::severity::failure`. Warnings, e.g., ENOBUFS, are abnormal
+///   but no hard failure.
+/// - The connection is already closed: data enqueued from here is dropped and
+///   timeouts set from here never fire. Adding managers to the multiplexer and
+///   shutting it down are allowed.
+/// - It can run while one of the application's own callbacks is on the stack,
+///   e.g., when the callback shuts the multiplexer down, or when enqueueing
+///   fails to register the connection for writing.
+/// - It must not throw: an exception terminates the program.
+///
+/// The member is detected by its signature, so a typo silently disables it.
+/// Use `static_assert(net::closable_application<App, Parent>)` to catch that.
+/// @tparam App The application type.
+/// @tparam Parent The layer below the application.
+template <class App, class Parent>
+concept closable_application
+  = requires(App& app, Parent& parent, std::error_code reason) {
+      app.handle_close(parent, reason);
+    };
 
 } // namespace net

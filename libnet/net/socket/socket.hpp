@@ -104,7 +104,8 @@ bool last_socket_error_is_temporary();
 /// Determines if the error indicates a temporary condition that may succeed on
 /// retry.
 /// @param err The error to check.
-/// @return true if the error is a temporary system error, false otherwise.
+/// @return true if the error is the system error EAGAIN, EWOULDBLOCK or EINTR,
+/// false otherwise.
 [[nodiscard]] bool is_temporary(std::error_code err) noexcept;
 
 /// @brief Returns the last socket error as a human-readable string.

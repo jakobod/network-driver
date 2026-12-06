@@ -79,11 +79,16 @@ bool is_temporary(std::error_code err) noexcept {
   if (err.category() != std::system_category()) {
     return false;
   }
-#if EAGAIN == EWOULDBLOCK
-  return err.value() == EAGAIN;
-#else
-  return err.value() == EAGAIN || err.value() == EWOULDBLOCK;
+  switch (err.value()) {
+    case EAGAIN:
+#if EAGAIN != EWOULDBLOCK
+    case EWOULDBLOCK:
 #endif
+    case EINTR:
+      return true;
+    default:
+      return false;
+  }
 }
 
 std::string last_socket_error_as_string() {

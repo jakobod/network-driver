@@ -96,9 +96,8 @@ manager_result pollset_updater<uring_manager>::enable(operation op) {
     return manager_result::error;
   }
   mask_add(operation::read);
-  auto [success, submission_id]
-    = manager_base::mpx<uring_multiplexer>()->submit_readv(*this, iov_);
-  return success ? manager_result::ok : manager_result::error;
+  return submitted(
+    manager_base::mpx<uring_multiplexer>()->submit_readv(*this, iov_).first);
 }
 
 manager_result
@@ -117,11 +116,8 @@ pollset_updater<uring_manager>::handle_completion(operation op,
 
   const auto handle_res = base::handle_operation();
   if (handle_res == manager_result::ok) {
-    auto [success, submission_id]
-      = manager_base::mpx<uring_multiplexer>()->submit_readv(*this, iov_);
-    if (!success) {
-      return manager_result::error;
-    }
+    return submitted(
+      manager_base::mpx<uring_multiplexer>()->submit_readv(*this, iov_).first);
   }
   return handle_res;
 }

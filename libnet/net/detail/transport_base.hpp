@@ -16,6 +16,8 @@
 #include "util/byte_buffer.hpp"
 #include "util/config.hpp"
 
+#include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <system_error>
@@ -82,6 +84,26 @@ public:
   }
 
 protected:
+  /// @brief Returns the error of a socket call that reports failures via
+  /// errno. Call it right after the socket call, before errno can change.
+  /// @param res The result of the socket call, negative on failure.
+  /// @return The errno value as a system error if `res` is negative, {}
+  /// otherwise.
+  static std::error_code call_error(std::ptrdiff_t res) noexcept {
+    return (res < 0) ? std::error_code{errno, std::system_category()}
+                     : std::error_code{};
+  }
+
+  /// @brief Returns the error of an io_uring completion.
+  /// @param res The result of the completion, a negated errno value on
+  /// failure.
+  /// @return The negated result as a system error if `res` is negative, {}
+  /// otherwise.
+  static std::error_code completion_error(int res) noexcept {
+    return (res < 0) ? std::error_code{-res, std::system_category()}
+                     : std::error_code{};
+  }
+
   bool buffer_cache_has_space() const noexcept {
     return buffer_cache_.size() < max_cached_write_buffers_;
   }

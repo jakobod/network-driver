@@ -18,6 +18,7 @@
 #include "net/ip/v4_address.hpp"
 #include "net/ip/v4_endpoint.hpp"
 
+#include "net/error.hpp"
 #include "net/manager_result.hpp"
 #include "net/socket/udp_datagram_socket.hpp"
 #include "net/socket_guard.hpp"
@@ -28,9 +29,11 @@
 #include "net_test.hpp"
 
 #include <cerrno>
+#include <mutex>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <system_error>
+#include <vector>
 
 using namespace net;
 using namespace net::ip;
@@ -40,8 +43,30 @@ namespace {
 constexpr std::byte reject_marker{0xFF};
 constexpr std::byte oversized_reply_marker{0xFE};
 
+/// The close reasons of all peers, written by the multiplexer thread.
+class close_log {
+public:
+  void add(std::error_code reason) {
+    std::scoped_lock guard{mtx_};
+    reasons_.push_back(reason);
+  }
+
+  std::vector<std::error_code> reasons() const {
+    std::scoped_lock guard{mtx_};
+    return reasons_;
+  }
+
+private:
+  mutable std::mutex mtx_;
+  std::vector<std::error_code> reasons_;
+};
+
 /// Mirrors everything, except for datagrams starting with one of the markers
 struct datagram_mirror_application {
+  explicit datagram_mirror_application(close_log& log) : log_{&log} {
+    // nop
+  }
+
   std::error_code init(auto&, const util::config&) { return {}; }
 
   manager_result produce(auto&) { return manager_result::ok; }
@@ -62,6 +87,11 @@ struct datagram_mirror_application {
   }
 
   manager_result handle_timeout(auto&, uint64_t) { return manager_result::ok; }
+
+  void handle_close(auto&, std::error_code reason) { log_->add(reason); }
+
+private:
+  close_log* log_;
 };
 
 using datagram_mirror
@@ -136,7 +166,9 @@ struct datagram_transport_full_integration : public testing::Test {
     auto [sock, port] = UNPACK_EXPRESSION(make_udp_datagram_socket(0));
     server = v4_endpoint{v4_address::localhost, port};
     mpx->add(util::make_intrusive<typename Backend::transport>(
-               sock, mpx.get(), [] { return datagram_mirror_application{}; }),
+               sock,
+               mpx.get(),
+               [this] { return datagram_mirror_application{closes}; }),
              operation::read);
     mpx->start();
   }
@@ -147,6 +179,7 @@ struct datagram_transport_full_integration : public testing::Test {
   }
 
   util::config cfg;
+  close_log closes;
   detail::multiplexer_base_ptr mpx;
   v4_endpoint server;
   udp_client alice;
@@ -193,4 +226,22 @@ TYPED_TEST(datagram_transport_full_integration, undeliverable_is_dropped) {
   this->bob.send(util::byte_buffer(10, oversized_reply_marker), this->server);
   this->alice.send(data, this->server);
   EXPECT_EQ(this->alice.receive(), data);
+}
+
+TYPED_TEST(datagram_transport_full_integration, peers_get_their_close_reason) {
+  const util::byte_buffer data(100, std::byte{1});
+  this->alice.send(data, this->server);
+  ASSERT_EQ(this->alice.receive(), data);
+  this->bob.send(util::byte_buffer(10, reject_marker), this->server);
+  ASSERT_TRUE(
+    test::wait_for([this] { return this->closes.reasons().size() == 1; }));
+  EXPECT_EQ(this->closes.reasons(),
+            std::vector<std::error_code>{error::application_failed});
+  // Shutting down closes the socket, and with it alice
+  this->mpx->shutdown();
+  this->mpx->join();
+  EXPECT_EQ(this->closes.reasons(),
+            (std::vector<std::error_code>{error::application_failed,
+                                          std::make_error_code(
+                                            std::errc::operation_canceled)}));
 }

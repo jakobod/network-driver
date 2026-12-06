@@ -11,6 +11,7 @@
 #include "net/fwd.hpp"
 
 #include "net/detail/event_handler.hpp"
+#include "net/detail/layered_transport.hpp"
 #include "net/detail/multiplexer_base.hpp"
 #include "net/detail/transport_base.hpp"
 #if defined(LIB_NET_URING)
@@ -18,10 +19,12 @@
 #  include "net/detail/uring_multiplexer.hpp"
 #endif
 
+#include "net/error.hpp"
 #include "net/manager_result.hpp"
 #include "net/receive_policy.hpp"
 #include "net/socket/stream_socket.hpp"
 
+#include "util/assert.hpp"
 #include "util/config.hpp"
 #include "util/logger.hpp"
 
@@ -43,7 +46,13 @@ namespace net::detail {
 /// protocol handlers on top through the NextLayer template parameter.
 /// @tparam NextLayer The upper protocol layer to stack on this transport.
 template <class ManagerBase, class NextLayer>
-class stream_transport_base : public transport_base, public ManagerBase {
+class stream_transport_base
+  : public layered_transport<stream_transport_base<ManagerBase, NextLayer>,
+                             ManagerBase,
+                             NextLayer> {
+  using layered_base
+    = layered_transport<stream_transport_base, ManagerBase, NextLayer>;
+
 public:
   /// @brief Constructs a stream transport layer.
   /// @param handle The stream socket for this connection.
@@ -53,30 +62,8 @@ public:
   stream_transport_base(stream_socket handle,
                         detail::multiplexer_base* mpx,
                         Ts&&... xs)
-    : ManagerBase{handle, mpx}, next_layer_(std::forward<Ts>(xs)...) {
+    : layered_base{handle, mpx, std::forward<Ts>(xs)...} {
     LOG_DEBUG("Creating stream_transport with ", NET_ARG2("id", handle.id));
-  }
-
-  /// @brief Initializes the transport with configuration.
-  /// Sets the socket to non-blocking mode and initializes the next layer.
-  /// @param cfg The configuration object.
-  /// @return An error if initialization fails, success otherwise.
-  [[nodiscard]] std::error_code init(const util::config& cfg) override {
-    LOG_DEBUG("init stream_transport with ",
-              NET_ARG2("socket", manager_base::handle().id));
-    if (auto err = ManagerBase::init(cfg)) {
-      return err;
-    }
-    if (auto err = transport_base::init(cfg)) {
-      return err;
-    }
-    return next_layer_.init(*this, cfg);
-  }
-
-  // -- manager_base API -------------------------------------------------------
-
-  manager_result handle_timeout(uint64_t id) override {
-    return next_layer_.handle_timeout(*this, id);
   }
 
   // -- transport_base API -----------------------------------------------------
@@ -112,44 +99,52 @@ public:
   }
 
 protected:
-  manager_result handle_read_result(int read_res) {
+  /// @brief Handles the result of reading from the socket into read_buffer().
+  /// @param read_res The number of bytes read, 0 if the peer closed the
+  /// connection, negative on failure.
+  /// @param err The error of a failed read, {} otherwise.
+  /// @return The verdict for the multiplexer.
+  manager_result handle_read_result(std::ptrdiff_t read_res,
+                                    std::error_code err) {
     if (read_res < 0) {
-      // Check whether the error is temporary, i.e., EAGAIN
-      return last_socket_error_is_temporary() ? manager_result::temporary_error
-                                              : manager_result::error;
-    } else if (read_res == 0) {
-      return manager_result::done; // Disconnect
-    } else {
-      LOG_DEBUG("Read ",
-                read_res,
-                " bytes from ",
-                NET_ARG2("socket", manager_base::handle().id));
-      received_ += read_res;
-      if (received_ >= min_read_size_) {
-        const auto consume_result = next_layer_.consume(
-          *this, util::const_byte_span{read_buffer_.data(), received_});
-        if (consume_result == manager_result::error) {
-          return manager_result::error;
-        }
-        received_ = 0;
-      }
-      return manager_result::ok;
+      return is_temporary(err) ? manager_result::temporary_error
+                               : manager_base::fail(err);
     }
-  }
-
-  manager_result handle_write_result(int write_res) {
-    if (write_res < 0) {
-      if (last_socket_error_is_temporary()) {
-        return manager_result::temporary_error;
-      } else {
+    if (read_res == 0) {
+      manager_base::record_close_reason(error::peer_closed);
+      return manager_result::done;
+    }
+    LOG_DEBUG("Read ",
+              read_res,
+              " bytes from ",
+              NET_ARG2("socket", manager_base::handle().id));
+    received_ += static_cast<std::size_t>(read_res);
+    if (received_ >= min_read_size_) {
+      const auto consume_result = next_layer_.consume(
+        *this, util::const_byte_span{read_buffer_.data(), received_});
+      if (manager_base::closed() || (consume_result == manager_result::error)) {
         return manager_result::error;
       }
+      received_ = 0;
+    }
+    return manager_result::ok;
+  }
+
+  /// @brief Handles the result of writing iovecs() to the socket.
+  /// @param write_res The number of bytes written, negative on failure.
+  /// @param err The error of a failed write, {} otherwise.
+  /// @return The verdict for the multiplexer.
+  manager_result handle_write_result(std::ptrdiff_t write_res,
+                                     std::error_code err) {
+    if (write_res < 0) {
+      return is_temporary(err) ? manager_result::temporary_error
+                               : manager_base::fail(err);
     }
     LOG_DEBUG("Wrote ",
               write_res,
               " bytes to ",
               NET_ARG2("socket", manager_base::handle().id));
-    remove_written_data_from_queue(write_res);
+    remove_written_data_from_queue(static_cast<std::size_t>(write_res));
     return manager_result::ok;
   }
 
@@ -183,12 +178,19 @@ public:
     return (write_queue_.empty() && !next_layer_.has_more_data());
   }
 
+  /// @brief Lets the application produce data until the write queue is full.
+  /// @return manager_result::error if producing closed the transport,
+  /// manager_result::done if nothing is left to write, manager_result::ok
+  /// otherwise.
   manager_result fetch_more_data() {
     size_t i = 0;
     while ((num_enqueued_bytes_ < transport_base::max_enqueued_bytes_)
            && (i < transport_base::max_consecutive_fetches_)) {
       if (next_layer_.has_more_data()) {
         next_layer_.produce(*this);
+        if (manager_base::closed()) {
+          return manager_result::error;
+        }
         ++i;
       } else {
         break;
@@ -217,7 +219,7 @@ public:
   }
 
 protected:
-  mutable NextLayer next_layer_; // The next protocol layer in the stack.
+  using layered_base::next_layer_;
 
   size_t received_{0};
   size_t written_{0};
@@ -250,7 +252,8 @@ public:
     for (size_t i = 0; i < base::max_consecutive_reads_; ++i) {
       const auto read_res = read(manager_base::handle<stream_socket>(),
                                  base::read_buffer());
-      const auto verdict = base::handle_read_result(read_res);
+      const auto err = base::call_error(read_res);
+      const auto verdict = base::handle_read_result(read_res, err);
       if (verdict != manager_result::ok) {
         return verdict;
       }
@@ -267,12 +270,14 @@ public:
     size_t num_consecutive_writes = 0;
     do {
       // Trigger the next layers to generate some data to write
-      if (base::fetch_more_data() == manager_result::done) {
-        return manager_result::done;
+      if (const auto fetched = base::fetch_more_data();
+          fetched != manager_result::ok) {
+        return fetched;
       }
       const auto write_res = writev(manager_base::handle<stream_socket>(),
                                     base::iovecs());
-      const auto verdict = base::handle_write_result(write_res);
+      const auto err = base::call_error(write_res);
+      const auto verdict = base::handle_write_result(write_res, err);
       if ((verdict == manager_result::error)
           || (verdict == manager_result::temporary_error)) {
         return verdict;
@@ -296,26 +301,28 @@ class stream_transport<uring_manager, NextLayer>
 public:
   using base::base;
 
+  /// @brief Submits the first operation for `op`.
+  /// For writing, it submits the queued data, or a poll if nothing is queued,
+  /// so that the application produces data only once the poll completes, and
+  /// never while one of its callbacks enqueues.
+  /// @param op operation::read or operation::write.
+  /// @return manager_result::ok, or manager_result::error with the close
+  /// reason recorded if submitting failed.
   manager_result enable(operation op) override {
     switch (op) {
-      case operation::read: {
-        auto [success, submission_id]
-          = manager_base::mpx<uring_multiplexer>()->submit_read(
-            *this, base::read_buffer());
-        return success ? manager_result::ok : manager_result::error;
-      }
-      case operation::write: {
-        base::fetch_more_data();
-        if (base::done_writing()) {
-          return manager_result::done;
+      case operation::read:
+        return submit_read();
+      case operation::write:
+        if (!base::write_queue_.empty()) {
+          return submit_write();
         }
-        return submit_write();
-      }
-
+        return uring_manager::submitted(manager_base::mpx<uring_multiplexer>()
+                                          ->submit_poll_write(*this)
+                                          .first);
       default:
-        LOG_ERROR("pollset_updater enabled for operation other than "
-                  "operation::read/operation::write");
-        return manager_result::error;
+        ASSERT(false, "Stream transport enabled for an unexpected operation");
+        return manager_base::fail(
+          std::make_error_code(std::errc::operation_not_supported));
     }
   }
 
@@ -328,54 +335,68 @@ public:
               NET_ARG(res),
               " on ",
               NET_ARG2("handle", manager_base::handle().id));
+    const auto err = base::completion_error(res);
     switch (op) {
       case operation::read: {
-        const auto verdict = base::handle_read_result(res);
+        const auto verdict = base::handle_read_result(res, err);
         if (verdict == manager_result::temporary_error) {
-          manager_base::mpx<uring_multiplexer>()->submit_poll_read(*this);
-          return verdict;
-        } else if (verdict != manager_result::ok) {
+          return uring_manager::submitted(manager_base::mpx<uring_multiplexer>()
+                                            ->submit_poll_read(*this)
+                                            .first);
+        }
+        if (verdict != manager_result::ok) {
           return verdict;
         }
+        return submit_read();
       }
-        [[fallthrough]];
       case operation::poll_read:
-        manager_base::mpx<uring_multiplexer>()->submit_read(
-          *this, base::read_buffer());
-        return manager_result::ok;
+        return submit_read();
 
       case operation::write: {
-        const auto verdict = base::handle_write_result(res);
+        const auto verdict = base::handle_write_result(res, err);
         if (verdict == manager_result::temporary_error) {
-          manager_base::mpx<uring_multiplexer>()->submit_poll_write(*this);
-          return verdict;
-        } else if (verdict != manager_result::ok) {
+          return uring_manager::submitted(manager_base::mpx<uring_multiplexer>()
+                                            ->submit_poll_write(*this)
+                                            .first);
+        }
+        if (verdict != manager_result::ok) {
           return verdict;
         }
+        return write_more();
       }
-        [[fallthrough]];
       case operation::poll_write:
-        base::fetch_more_data();
-        if (base::done_writing()) {
-          return manager_result::done;
-        }
-        return submit_write();
+        return write_more();
 
       default:
-        LOG_ERROR(NET_ARG(op), " not handled by uring_stream_transport");
-        return manager_result::error;
+        ASSERT(false, "Stream transport completed an unexpected operation");
+        return manager_base::fail(
+          std::make_error_code(std::errc::operation_not_supported));
     }
   }
 
 private:
+  manager_result submit_read() {
+    return uring_manager::submitted(manager_base::mpx<uring_multiplexer>()
+                                      ->submit_read(*this, base::read_buffer())
+                                      .first);
+  }
+
+  /// Lets the application produce more data and submits what is queued
+  manager_result write_more() {
+    if (const auto fetched = base::fetch_more_data();
+        fetched != manager_result::ok) {
+      return fetched;
+    }
+    return submit_write();
+  }
+
   manager_result submit_write() {
     // Enqueueing more data may reallocate the iovecs before they are submitted
     const auto iovecs = base::iovecs();
     submitted_iovecs_.assign(iovecs.begin(), iovecs.end());
-    const auto [success, submission_id]
-      = manager_base::mpx<uring_multiplexer>()->submit_writev(
-        *this, submitted_iovecs_);
-    return success ? manager_result::ok : manager_result::error;
+    return uring_manager::submitted(manager_base::mpx<uring_multiplexer>()
+                                      ->submit_writev(*this, submitted_iovecs_)
+                                      .first);
   }
 
   std::vector<iovec> submitted_iovecs_;
