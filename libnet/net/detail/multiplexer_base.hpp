@@ -167,7 +167,10 @@ private:
 
 public:
   /// @brief Initiates graceful shutdown of the multiplexer.
-  /// Signals the event loop to exit and stops accepting new connections.
+  /// Signals the event loop to exit and stops accepting new connections. On the
+  /// multiplexer thread, every manager without pending writes is closed right
+  /// away with std::errc::operation_canceled, the others after their writes;
+  /// managers added afterwards are dropped without being registered.
   virtual void shutdown();
 
   /// @brief Blocks until the multiplexer thread completes.
@@ -201,27 +204,57 @@ public:
   bool shutting_down() const noexcept { return shutting_down_; }
 
 protected:
-  /// @brief Adds a manager to the internal registry without event registration.
-  /// Must be followed by a call to add(manager_ptr, operation) for event
-  /// handling.
-  /// @param mgr The manager to register.
-  /// @return Reference to the registered manager.
-  manager_base_ptr& add(manager_base_ptr mgr) {
-    auto [it, success] = managers_.emplace(mgr->handle().id, std::move(mgr));
-    num_managers_ = managers_.size();
-    return it->second;
-  }
+  /// @brief Checks whether a manager added on the multiplexer thread has to be
+  /// dropped because the multiplexer is shutting down.
+  /// Otherwise, a manager added from a handle_close during the shutdown would
+  /// keep the event loop alive. A dropped manager gets no handle_close(), as it
+  /// was never registered.
+  /// @param mgr The manager that is about to be added.
+  /// @return True if the caller must drop the manager.
+  [[nodiscard]] bool drop_if_shutting_down(const manager_base& mgr) const;
 
-  /// @brief Removes a manager and its timeouts by socket handle.
-  /// Stops the event loop if this was the last manager during a shutdown.
+  /// @brief Inserts a manager into the internal registry and initializes it.
+  /// If init() fails, the manager is closed with that error. Initializing may
+  /// also close the manager otherwise, e.g., when it shuts the multiplexer
+  /// down. Backends register the handle for events before calling this, if
+  /// their initialization needs that, and enable the initial operation only
+  /// if this returns true.
+  /// @param mgr The manager to add. The caller's reference keeps the manager
+  /// alive if initializing removes it again.
+  /// @return True if the manager is still registered after initializing it.
+  [[nodiscard]] bool insert_and_init(const manager_base_ptr& mgr);
+
+  /// @brief Removes a manager and its timeouts by socket handle, and closes it.
+  /// This is the only way managers are removed. In this order, it erases the
+  /// manager and its timeouts, stops the event loop if this was the last
+  /// manager during a shutdown, records net::error::closed_by_application if
+  /// no reason was recorded, marks the manager closed and calls its
+  /// handle_close(). Does nothing if no manager has the handle.
+  ///
+  /// Backends override this to unregister the handle first, and then call this
+  /// implementation. The manager may be destroyed when this returns, unless
+  /// the caller holds a reference.
   /// @param handle The socket to remove.
   virtual void del(net::socket handle);
 
-  /// @brief Removes a manager and its timeouts by iterator.
-  /// Stops the event loop if this was the last manager during a shutdown.
-  /// @param it Iterator to the manager to remove.
-  /// @return Iterator to the element following the erased element.
-  virtual manager_map::iterator del(manager_map::iterator it);
+  /// @brief Applies the verdict of a manager's handler.
+  /// Ignores verdicts of closed managers. `done` disables the operation and
+  /// removes the manager if nothing else is registered; `error` applies
+  /// merge_error_default() to the close reason and removes the manager.
+  /// @param mgr The manager whose handler returned the verdict. The caller
+  /// holds a reference, as the manager may be removed.
+  /// @param res The verdict.
+  /// @param op The registered operation the handler ran for.
+  void handle_result(manager_base& mgr, manager_result res, operation op);
+
+  /// @brief Records a close reason on a manager, see
+  /// manager_base::record_close_reason().
+  /// @param mgr The manager to record the reason on.
+  /// @param reason The reason to record. Must not be {}.
+  static void record_close_reason(manager_base& mgr,
+                                  std::error_code reason) noexcept {
+    mgr.record_close_reason(reason);
+  }
 
   /// @brief Retrieves a manager by socket handle with type casting.
   /// @tparam Manager The typed manager class.
@@ -289,6 +322,10 @@ private:
   /// @return A timeout ID for later cancellation.
   std::uint64_t set_timeout(manager_base& mgr,
                             std::chrono::steady_clock::time_point when);
+
+  /// @brief Takes the next timeout ID without scheduling a timeout.
+  /// @return A timeout ID that was never returned before.
+  std::uint64_t next_timeout_id() noexcept { return current_timeout_id_++; }
 
 protected:
   /// @brief Processes all timeouts that have expired.

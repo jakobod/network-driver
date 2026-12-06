@@ -8,6 +8,7 @@
 
 #include "net/detail/manager_base.hpp"
 
+#include "net/detail/close_reason.hpp"
 #include "net/detail/multiplexer_base.hpp"
 
 #include "net/manager_result.hpp"
@@ -54,13 +55,13 @@ bool manager_base::mask_contains(operation flag) const noexcept {
 }
 
 void manager_base::register_reading() {
-  if ((mask() & operation::read) == operation::none) {
+  if (!closed() && !mask_contains(operation::read)) {
     mpx()->enable(*this, operation::read);
   }
 }
 
 void manager_base::register_writing() {
-  if ((mask() & operation::write) == operation::none) {
+  if (!closed() && !mask_contains(operation::write)) {
     mpx()->enable(*this, operation::write);
   }
 }
@@ -73,6 +74,9 @@ uint64_t manager_base::set_timeout_in(std::chrono::steady_clock::duration in) {
 
 uint64_t
 manager_base::set_timeout_at(std::chrono::steady_clock::time_point when) {
+  if (closed()) {
+    return mpx()->next_timeout_id();
+  }
   return mpx()->set_timeout(*this, when);
 }
 
@@ -80,6 +84,25 @@ manager_result manager_base::handle_timeout(uint64_t) {
   LOG_ERROR("Default implementation, should never be called");
   ASSERT(false, "Timeout set without overriding the default timeout handler");
   return manager_result::error;
+}
+
+manager_result manager_base::fail(std::error_code reason) noexcept {
+  record_close_reason(reason);
+  return manager_result::error;
+}
+
+void manager_base::handle_close(
+  [[maybe_unused]] std::error_code reason) noexcept {
+  LOG_DEBUG("Closed manager with ",
+            NET_ARG2("id", handle().id),
+            ": ",
+            reason.message());
+}
+
+void manager_base::record_close_reason(std::error_code reason) noexcept {
+  if (!closed()) {
+    merge_close_reason(close_reason_, reason);
+  }
 }
 
 void manager_base::handle_error(std::error_code err) const {

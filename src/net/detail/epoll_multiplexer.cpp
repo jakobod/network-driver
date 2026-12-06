@@ -12,8 +12,10 @@
 
 #  include "net/detail/event_handler.hpp"
 
+#  include "net/error.hpp"
 #  include "net/manager_result.hpp"
 #  include "net/operation.hpp"
+#  include "net/socket/socket.hpp"
 
 #  include "util/binary_serializer.hpp"
 #  include "util/byte_span.hpp"
@@ -24,6 +26,7 @@
 #  include <algorithm>
 #  include <cerrno>
 #  include <chrono>
+#  include <tuple>
 #  include <unistd.h>
 #  include <utility>
 
@@ -77,44 +80,60 @@ void epoll_multiplexer::add(manager_base_ptr mgr, operation initial) {
     write_to_pipe(pollset_opcode::add, mgr.release(), initial);
     return;
   }
-  mgr->mask_set(initial);
-  mod(mgr->handle().id, EPOLL_CTL_ADD, mgr->mask());
-  multiplexer_base::add(mgr);
-  if (auto err = mgr->init(cfg())) {
-    handle_error(err);
+  if (drop_if_shutting_down(*mgr)) {
+    return;
   }
+  mgr->mask_set(initial);
+  if (auto err = mod(mgr->handle().id, EPOLL_CTL_ADD, mgr->mask())) {
+    LOG_ERROR("Could not register manager with ",
+              NET_ARG2("id", mgr->handle().id),
+              ": ",
+              err.message());
+    return;
+  }
+  // The initial operations are already registered with the handle
+  std::ignore = insert_and_init(mgr);
 }
 
 void epoll_multiplexer::enable(manager_base& mgr, operation op) {
   if (!mgr.mask_add(op)) {
     return;
   }
-  mod(mgr.handle().id, EPOLL_CTL_MOD, mgr.mask());
+  if (auto err = mod(mgr.handle().id, EPOLL_CTL_MOD, mgr.mask())) {
+    record_close_reason(mgr, err);
+    del(mgr.handle());
+  }
 }
 
 void epoll_multiplexer::disable(manager_base& mgr, operation op, bool remove) {
   if (!mgr.mask_del(op)) {
     return;
   }
-  mod(mgr.handle().id, EPOLL_CTL_MOD, mgr.mask());
+  if (auto err = mod(mgr.handle().id, EPOLL_CTL_MOD, mgr.mask())) {
+    record_close_reason(mgr, err);
+    del(mgr.handle());
+    return;
+  }
   if (remove && (mgr.mask() == operation::none)) {
     del(mgr.handle());
   }
 }
 
 void epoll_multiplexer::del(socket handle) {
-  mod(handle.id, EPOLL_CTL_DEL, operation::none);
+  if (manager(handle) == nullptr) {
+    return;
+  }
+  if ([[maybe_unused]] auto err
+      = mod(handle.id, EPOLL_CTL_DEL, operation::none)) {
+    LOG_DEBUG("Could not unregister ",
+              NET_ARG2("socket", handle.id),
+              ": ",
+              err.message());
+  }
   multiplexer_base::del(handle);
 }
 
-epoll_multiplexer::manager_map::iterator
-epoll_multiplexer::del(manager_map::iterator it) {
-  auto fd = it->second->handle().id;
-  mod(fd, EPOLL_CTL_DEL, operation::none);
-  return multiplexer_base::del(it);
-}
-
-void epoll_multiplexer::mod(int fd, int op, operation events) {
+std::error_code epoll_multiplexer::mod(int fd, int op, operation events) {
   static const auto to_epoll_flag = [](net::operation op) -> uint32_t {
     switch (op) {
       case net::operation::none:
@@ -133,10 +152,9 @@ void epoll_multiplexer::mod(int fd, int op, operation events) {
   event.events = to_epoll_flag(events);
   event.data.fd = fd;
   if (epoll_ctl(mpx_fd_, op, fd, &event) < 0) {
-    const std::error_code err{errno, std::system_category()};
-    LOG_ERROR("epoll_ctl failed: ", err.message());
-    handle_error(err);
+    return {errno, std::system_category()};
   }
+  return {};
 }
 
 std::error_code epoll_multiplexer::poll_once(bool blocking) {
@@ -172,47 +190,34 @@ std::error_code epoll_multiplexer::poll_once(bool blocking) {
 }
 
 void epoll_multiplexer::handle_events(event_span events) {
-  auto handle_result
-    = [&](manager_base& mgr, manager_result res, operation op) -> bool {
-    if (res == manager_result::done) {
-      disable(mgr, op, true);
-    } else if (res == manager_result::error) {
-      del(mgr.handle());
-      return false;
-    }
-    return true;
-  };
-
   for (auto& event : events) {
+    const socket handle{event.data.fd};
+    // Keeps the manager alive, as it may be removed while handling
+    const event_handler_ptr mgr{manager<event_handler>(handle)};
+    if (!mgr) {
+      LOG_DEBUG("Ignoring event of removed ", NET_ARG2("socket", handle.id));
+      continue;
+    }
     const auto has_io = ((event.events & (EPOLLIN | EPOLLOUT)) != 0);
     if (!has_io && ((event.events & (EPOLLHUP | EPOLLERR)) != 0)) {
-      LOG_ERROR("epoll_wait failed on socket = ",
-                event.data.fd,
-                ": ",
-                last_socket_error_as_string());
-      del(socket{event.data.fd});
+      // Only sockets have a pending error, e.g., not the pipe of the updater
+      auto reason = ((event.events & EPOLLERR) != 0) ? pending_error(handle)
+                                                     : std::error_code{};
+      if (!reason) {
+        reason = error::peer_closed;
+      }
+      LOG_DEBUG(
+        "Hangup on ", NET_ARG2("socket", handle.id), ": ", reason.message());
+      record_close_reason(*mgr, reason);
+      del(handle);
       continue;
-    } else {
-      // Keeps the manager alive, as it may be removed while handling
-      const event_handler_ptr mgr{
-        manager<event_handler>(net::socket{event.data.fd})};
-      if (!mgr) {
-        LOG_ERROR("manager not found! This should never happen!");
-        continue;
-      }
-      // Handle possible read event
-      if ((event.events & EPOLLIN) == EPOLLIN) {
-        if (!handle_result(*mgr, mgr->handle_read_event(), operation::read)) {
-          continue;
-        }
-      }
-      // Handle possible write event
-      if (((event.events & EPOLLOUT) == EPOLLOUT)
-          && mgr->mask_contains(operation::write)) {
-        if (!handle_result(*mgr, mgr->handle_write_event(), operation::write)) {
-          continue;
-        }
-      }
+    }
+    if ((event.events & EPOLLIN) == EPOLLIN) {
+      handle_result(*mgr, mgr->handle_read_event(), operation::read);
+    }
+    if (((event.events & EPOLLOUT) == EPOLLOUT) && !mgr->closed()
+        && mgr->mask_contains(operation::write)) {
+      handle_result(*mgr, mgr->handle_write_event(), operation::write);
     }
   }
 }

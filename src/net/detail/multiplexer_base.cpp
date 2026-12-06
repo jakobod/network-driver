@@ -8,8 +8,12 @@
 
 #include "net/detail/multiplexer_base.hpp"
 
+#include "net/detail/close_reason.hpp"
 #include "net/detail/event_handler.hpp"
 #include "net/detail/pollset_updater.hpp"
+
+#include "net/error.hpp"
+#include "net/manager_result.hpp"
 
 #include "net/socket/tcp_accept_socket.hpp"
 
@@ -18,6 +22,8 @@
 
 #include "util/config.hpp"
 #include "util/logger.hpp"
+
+#include <vector>
 
 namespace net::detail {
 
@@ -51,18 +57,23 @@ void multiplexer_base::shutdown() {
       return; // Errors during the shutdown may end up here again
     }
     LOG_DEBUG("multiplexer shutting down");
-    auto it = managers_.begin();
-    while (it != managers_.end()) {
-      auto& mgr = it->second;
-      if (mgr->handle() != pipe_reader_) {
-        disable(*mgr, (operation::read_accept), false);
-        if (mgr->mask() == operation::none) {
-          it = del(it);
-        } else {
-          ++it;
-        }
-      } else {
-        ++it;
+    // Removing a manager runs its handle_close, which may change the map
+    std::vector<net::socket> handles;
+    handles.reserve(managers_.size());
+    for (const auto& entry : managers_) {
+      handles.emplace_back(entry.first);
+    }
+    for (const auto handle : handles) {
+      const auto it = managers_.find(handle.id);
+      if ((it == managers_.end()) || (handle == pipe_reader_)) {
+        continue;
+      }
+      const manager_base_ptr mgr = it->second;
+      mgr->record_close_reason(
+        std::make_error_code(std::errc::operation_canceled));
+      disable(*mgr, operation::read_accept, false);
+      if (mgr->mask() == operation::none) {
+        del(handle);
       }
     }
     close(pipe_writer_);
@@ -106,10 +117,11 @@ multiplexer_base::set_timeout(manager_base& mgr,
             current_timeout_id_,
             " on ",
             NET_ARG2("mgr", mgr.handle().id));
-  timeouts_.emplace(mgr.handle().id, when, current_timeout_id_);
+  const auto id = next_timeout_id();
+  timeouts_.emplace(mgr.handle().id, when, id);
   current_timeout_ = current_timeout_ ? std::min(when, *current_timeout_)
                                       : when;
-  return current_timeout_id_++;
+  return id;
 }
 
 void multiplexer_base::handle_timeouts() {
@@ -136,26 +148,74 @@ void multiplexer_base::handle_timeouts() {
   }
 }
 
+// -- Manager registration -----------------------------------------------------
+
+bool multiplexer_base::drop_if_shutting_down(
+  [[maybe_unused]] const manager_base& mgr) const {
+  if (!shutting_down_) {
+    return false;
+  }
+  LOG_DEBUG("Dropping manager with ",
+            NET_ARG2("id", mgr.handle().id),
+            " added during shutdown");
+  return true;
+}
+
+bool multiplexer_base::insert_and_init(const manager_base_ptr& mgr) {
+  managers_.emplace(mgr->handle().id, mgr);
+  num_managers_ = managers_.size();
+  if (auto err = mgr->init(cfg())) {
+    // Does nothing if init already closed the manager
+    mgr->record_close_reason(err);
+    del(mgr->handle());
+  }
+  return !mgr->closed();
+}
+
 // -- Manager removal ----------------------------------------------------------
 
 void multiplexer_base::del(net::socket handle) {
-  if (const auto it = managers_.find(handle.id); it != managers_.end()) {
-    multiplexer_base::del(it);
+  const auto it = managers_.find(handle.id);
+  if (it == managers_.end()) {
+    return;
   }
-}
-
-multiplexer_base::manager_map::iterator
-multiplexer_base::del(manager_map::iterator it) {
+  // Keeps the manager alive until its handle_close returned
+  const manager_base_ptr mgr = std::move(it->second);
   // The id may be reused by the next socket, which must not get these timeouts
-  std::erase_if(timeouts_, [id = it->first](const timeout_entry& entry) {
+  std::erase_if(timeouts_, [id = handle.id](const timeout_entry& entry) {
     return entry.handle() == id;
   });
-  const auto next = managers_.erase(it);
+  managers_.erase(it);
   num_managers_ = managers_.size();
   if (shutting_down_ && managers_.empty()) {
     running_ = false;
   }
-  return next;
+  if (!mgr->close_reason_) {
+    mgr->close_reason_ = error::closed_by_application;
+  }
+  mgr->closed_ = true;
+  mgr->mask_ = operation::none;
+  mgr->handle_close(mgr->close_reason_);
+}
+
+void multiplexer_base::handle_result(manager_base& mgr,
+                                     manager_result res,
+                                     operation op) {
+  if (mgr.closed()) {
+    return;
+  }
+  switch (res) {
+    case manager_result::ok:
+    case manager_result::temporary_error: // The manager retries by itself
+      break;
+    case manager_result::done:
+      disable(mgr, op, true);
+      break;
+    case manager_result::error:
+      merge_error_default(mgr.close_reason_);
+      del(mgr.handle());
+      break;
+  }
 }
 
 // -- Error handling -----------------------------------------------------------

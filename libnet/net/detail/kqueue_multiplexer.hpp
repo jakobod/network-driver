@@ -76,6 +76,10 @@ public:
   // -- Interface functions ---------------------------------------------------
 
   /// @brief Registers a socket manager for event monitoring.
+  /// Drops the manager if the multiplexer is shutting down. If the manager's
+  /// init() fails, the manager is closed with that error. The registration
+  /// with kqueue is applied by the next poll, so a rejected socket is closed
+  /// later, with the error of kqueue as reason.
   /// @param mgr The manager to register.
   /// @param initial The initial operations to monitor (read/write/accept).
   void add(manager_base_ptr mgr, operation initial) override;
@@ -103,14 +107,12 @@ private:
   /// @param events The events returned by kevent.
   void handle_events(event_span events);
 
-  /// @brief Unregisters a socket manager from the kqueue.
+  /// @brief Unregisters a socket manager from the kqueue and closes it.
+  /// Applies the removal right away, while the socket is still open, and
+  /// discards the pending changes of the socket. Does nothing if no manager
+  /// has the handle.
   /// @param handle The socket identifier.
   void del(socket handle) override;
-
-  /// @brief Unregisters a socket manager using an iterator.
-  /// @param it Iterator to the manager in the manager map.
-  /// @return Iterator to the element following the erased element.
-  manager_map::iterator del(manager_map::iterator it) override;
 
   /// @brief Modifies kqueue monitoring settings for an existing file
   /// descriptor.

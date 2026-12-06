@@ -94,12 +94,17 @@ public:
   // -- Interface functions ----------------------------------------------------
 
   /// @brief Registers a socket manager for io_uring event monitoring.
+  /// Drops the manager if the multiplexer is shutting down. If the manager's
+  /// init() fails, or submitting the initial operation fails, the manager is
+  /// closed with that error.
   /// @param mgr The manager to register.
   /// @param initial The initial operations to monitor.
   void add(manager_base_ptr mgr, operation initial) override;
 
 private:
   /// @brief Enables monitoring of an operation for a manager.
+  /// Closes the manager with net::error::submission_failed if the manager
+  /// fails to submit the operation.
   /// @param mgr The manager to modify.
   /// @param op The operation to enable (read/write).
   void enable(manager_base& mgr, operation op) override;
@@ -119,7 +124,22 @@ public:
 
 private:
   /// @brief Dispatches all completion queue entries to their handlers.
+  /// Completions of closed managers are dropped.
   void handle_events();
+
+  /// @brief Submits the cancellation of a submission.
+  /// The completion of the cancellation itself belongs to the manager, which
+  /// is closed when it arrives, so it is dropped.
+  /// @param mgr The manager the cancelled submission belongs to.
+  /// @param submission_id The id of the submission to cancel.
+  /// @return True if the cancellation was submitted.
+  bool submit_cancel(uring_manager& mgr, std::uint64_t submission_id);
+
+  /// @brief Cancels the outstanding submissions of a manager, and closes it.
+  /// The completions of the cancelled submissions release the manager and with
+  /// it the socket. Does nothing if no manager has the handle.
+  /// @param handle The socket identifier.
+  void del(socket handle) override;
 
   /// @brief Operation that has been passed to the io_uring
   struct submission {

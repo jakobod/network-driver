@@ -74,17 +74,22 @@ public:
   // -- Interface functions ---------------------------------------------------
 
   /// @brief Registers a socket manager for event monitoring.
+  /// Drops the manager if the multiplexer is shutting down or if epoll rejects
+  /// the socket. If the manager's init() fails, the manager is closed with
+  /// that error.
   /// @param mgr The manager to register.
   /// @param initial The initial operations to monitor (read/write/accept).
   void add(manager_base_ptr mgr, operation initial) override;
 
   /// @brief Enables monitoring of an operation for a manager.
+  /// Closes the manager with the error if epoll rejects the change.
   /// @param mgr The manager whose operations to modify.
   /// @param op The operation to enable (read/write).
   void enable(manager_base& mgr, operation op) override;
 
   /// @brief Disables monitoring of an operation for a manager.
   /// Removes the manager entirely if no operations remain and remove is true.
+  /// Closes the manager with the error if epoll rejects the change.
   /// @param mgr The manager whose operations to modify.
   /// @param op The operation to disable.
   /// @param remove If true, delete the manager if no operations remain.
@@ -101,20 +106,18 @@ private:
   /// @param events The events returned by epoll_wait.
   void handle_events(event_span events);
 
-  /// @brief Unregisters a socket manager from the epoll set.
+  /// @brief Unregisters a socket manager from the epoll set and closes it.
+  /// Does nothing if no manager has the handle.
   /// @param handle The socket identifier.
   void del(socket handle) override;
 
-  /// @brief Unregisters a socket manager using an iterator.
-  /// @param it Iterator to the manager in the manager map.
-  /// @return Iterator to the element following the erased element.
-  manager_map::iterator del(manager_map::iterator it) override;
-
-  /// @brief Modifies epoll monitoring settings for an existing file descriptor.
+  /// @brief Modifies epoll monitoring settings for a file descriptor.
   /// @param fd The file descriptor to modify.
-  /// @param op The epoll operation (EPOLL_CTL_MOD for modification).
+  /// @param op The epoll operation (EPOLL_CTL_ADD, EPOLL_CTL_MOD or
+  /// EPOLL_CTL_DEL).
   /// @param events The operations to monitor (read/write).
-  void mod(int fd, int op, operation events);
+  /// @return The error of epoll_ctl, {} on success.
+  [[nodiscard]] std::error_code mod(int fd, int op, operation events);
 
   // Multiplexing variables
   mpx_fd mpx_fd_{invalid_socket_id}; ///< The epoll file descriptor

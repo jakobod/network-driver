@@ -14,6 +14,7 @@
 #  include "net/socket/socket.hpp"
 #  include "net/socket/tcp_accept_socket.hpp"
 
+#  include "net/error.hpp"
 #  include "net/ip/v4_address.hpp"
 #  include "net/ip/v4_endpoint.hpp"
 #  include "net/manager_result.hpp"
@@ -35,6 +36,7 @@
 #  include <sys/socket.h>
 #  include <unistd.h>
 #  include <utility>
+#  include <vector>
 
 namespace {
 
@@ -221,20 +223,31 @@ uring_multiplexer::submit_sendmsg(uring_manager& mgr, msghdr& write_msghdr) {
   return {false, 0};
 }
 
+bool uring_multiplexer::submit_cancel(uring_manager& mgr,
+                                      std::uint64_t submission_id) {
+  if (auto* sqe = prepare_submission(as_intrusive_ptr(mgr), operation::none)) {
+    io_uring_prep_cancel64(sqe, submission_id, 0);
+    ++current_submission_id_;
+    return true;
+  }
+  return false;
+}
+
 // -- Interface functions ------------------------------------------------------
 
 void uring_multiplexer::add(manager_base_ptr mgr, operation initial) {
   LOG_TRACE();
   if (is_multiplexer_thread()) {
+    if (drop_if_shutting_down(*mgr)) {
+      return;
+    }
     LOG_DEBUG("Adding socket_manager with ",
               NET_ARG2("id", mgr->handle().id),
               " for ",
               NET_ARG(initial));
-    auto& added_mgr = multiplexer_base::add(std::move(mgr));
-    if (auto err = added_mgr->init(cfg())) {
-      handle_error(err);
+    if (insert_and_init(mgr)) {
+      enable(*mgr, initial);
     }
-    enable(*added_mgr, initial);
   } else {
     LOG_DEBUG("Requesting to add socket_manager with ",
               NET_ARG2("id", mgr->handle().id),
@@ -257,8 +270,21 @@ void uring_multiplexer::enable(manager_base& mgr, operation op) {
     return;
   }
   const auto enable_res = uring_mgr.enable(op);
-  if (enable_res != manager_result::ok) {
-    uring_mgr.mask_del(op);
+  if (uring_mgr.closed()) {
+    return; // Removed while enabling
+  }
+  switch (enable_res) {
+    case manager_result::ok:
+      break;
+    case manager_result::done:
+    case manager_result::temporary_error:
+      uring_mgr.mask_del(op);
+      break;
+    case manager_result::error:
+      uring_mgr.mask_del(op);
+      record_close_reason(uring_mgr, error::submission_failed);
+      del(uring_mgr.handle());
+      break;
   }
 }
 
@@ -274,8 +300,32 @@ void uring_multiplexer::disable(manager_base& mgr, operation op, bool remove) {
     return;
   }
   if (remove && (mgr.mask() == operation::none)) {
-    multiplexer_base::del(mgr.handle());
+    del(mgr.handle());
   }
+}
+
+void uring_multiplexer::del(socket handle) {
+  LOG_TRACE();
+  auto* mgr = manager<uring_manager>(handle);
+  if (mgr == nullptr) {
+    return;
+  }
+  // Collected first, as each cancellation is a submission of its own
+  std::vector<std::uint64_t> outstanding;
+  for (const auto& [id, sub] : submissions_) {
+    if (sub.mgr.get() == mgr) {
+      outstanding.push_back(id);
+    }
+  }
+  for (const auto id : outstanding) {
+    if (!submit_cancel(*mgr, id)) {
+      LOG_WARNING("Could not cancel submission ",
+                  NET_ARG(id),
+                  " of ",
+                  NET_ARG2("socket", handle.id));
+    }
+  }
+  multiplexer_base::del(handle);
 }
 
 std::error_code uring_multiplexer::poll_once(bool blocking) {
@@ -341,6 +391,13 @@ void uring_multiplexer::handle_events() {
     if ((cqe->flags & IORING_CQE_F_MORE) == 0) {
       submissions_.erase(it);
     }
+    if (mgr->closed()) {
+      LOG_DEBUG("Dropping CQE of closed manager with ",
+                NET_ARG2("id", mgr->handle().id),
+                " res=",
+                cqe->res);
+      continue;
+    }
 
     LOG_DEBUG("Handling CQE for fd=",
               mgr->handle().id,
@@ -353,17 +410,9 @@ void uring_multiplexer::handle_events() {
     if (cqe->res < 0) {
       errno = -cqe->res;
     }
-    switch (mgr->handle_completion(op, cqe->res, id)) {
-      case manager_result::ok:
-      case manager_result::temporary_error: // The manager retries by itself
-        break;
-      case manager_result::done:
-        disable(*mgr, to_registered_operation(op), true);
-        break;
-      case manager_result::error:
-        multiplexer_base::del(mgr->handle());
-        break;
-    }
+    handle_result(*mgr,
+                  mgr->handle_completion(op, cqe->res, id),
+                  to_registered_operation(op));
   }
 
   // Mark all CQEs as consumed

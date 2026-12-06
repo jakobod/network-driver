@@ -21,12 +21,15 @@
 #  include "net/error.hpp"
 #  include "net/manager_result.hpp"
 #  include "net/socket/stream_socket.hpp"
+#  include "net/socket/tcp_accept_socket.hpp"
 #  include "net/socket/tcp_stream_socket.hpp"
+#  include "net/socket/udp_datagram_socket.hpp"
 #  include "net/socket_guard.hpp"
 
 #  include "util/config.hpp"
 #  include "util/intrusive_ptr.hpp"
 
+#  include <algorithm>
 #  include <chrono>
 #  include <gmock/gmock.h>
 #  include <memory>
@@ -152,6 +155,100 @@ private:
   test_state& state_;
 };
 
+/// What happened to a closing_manager. Shared, as it outlives the manager.
+struct close_log {
+  std::vector<std::error_code> reasons; ///< One entry per handle_close call
+  std::vector<operation> enabled;       ///< Operations passed to enable
+  std::size_t num_managers_in_close{0}; ///< Count of the mpx in handle_close
+  std::size_t num_completions{0};
+  std::size_t num_timeouts{0};
+  bool destroyed{false};
+};
+
+using close_log_ptr = std::shared_ptr<close_log>;
+
+/// A raw manager that logs its removal and whose reactions the tests set.
+/// Reading submits a read, writing a poll for writing.
+struct closing_manager : public detail::uring_manager {
+  closing_manager(net::socket handle,
+                  detail::multiplexer_base* mpx,
+                  close_log_ptr log)
+    : detail::uring_manager(handle, mpx), log_{std::move(log)} {
+    // nop
+  }
+
+  ~closing_manager() override { log_->destroyed = true; }
+
+  std::error_code init(const util::config& cfg) override {
+    if (auto err = detail::uring_manager::init(cfg)) {
+      return err;
+    }
+    return on_init ? on_init(*this) : std::error_code{};
+  }
+
+  manager_result enable(operation op) override {
+    log_->enabled.push_back(op);
+    if (on_enable) {
+      return on_enable(*this, op);
+    }
+    auto* mpx = manager_base::mpx<detail::uring_multiplexer>();
+    switch (op) {
+      case operation::read:
+        return mpx->submit_read(*this, buf_).first ? manager_result::ok
+                                                   : manager_result::error;
+      case operation::write:
+        return mpx->submit_poll_write(*this).first ? manager_result::ok
+                                                   : manager_result::error;
+      default:
+        return manager_result::error;
+    }
+  }
+
+  manager_result
+  handle_completion(operation op, int res, std::uint64_t) override {
+    ++log_->num_completions;
+    if ((op == operation::read) && (res == 0)) {
+      record_close_reason(error::peer_closed);
+      return manager_result::done;
+    }
+    return on_completion ? on_completion(*this, op) : manager_result::ok;
+  }
+
+  manager_result handle_timeout(uint64_t) override {
+    ++log_->num_timeouts;
+    return manager_result::ok;
+  }
+
+  void handle_close(std::error_code reason) noexcept override {
+    EXPECT_TRUE(closed());
+    EXPECT_EQ(mask(), operation::none);
+    log_->reasons.push_back(reason);
+    log_->num_managers_in_close = mpx()->num_socket_managers();
+    if (on_close) {
+      on_close(*this);
+    }
+  }
+
+  std::function<std::error_code(closing_manager&)> on_init;
+  std::function<manager_result(closing_manager&, operation)> on_enable;
+  std::function<manager_result(closing_manager&, operation)> on_completion;
+  std::function<void(closing_manager&)> on_close;
+
+private:
+  close_log_ptr log_;
+  util::byte_array<64> buf_;
+};
+
+using closing_manager_ptr = util::intrusive_ptr<closing_manager>;
+
+/// Fails the test when the whole multiplexer fails.
+struct checked_uring_multiplexer : public detail::uring_multiplexer {
+  void handle_error(std::error_code err) override {
+    ADD_FAILURE() << "handle_error: " << err.message();
+    detail::uring_multiplexer::handle_error(err);
+  }
+};
+
 // --Test fixture --------------------------------------------------------------
 
 struct uring_multiplexer_test : public testing::Test {
@@ -188,11 +285,25 @@ struct uring_multiplexer_test : public testing::Test {
 
   bool has_handled_write_event() const { return state.write_event_handled; }
 
-  detail::uring_multiplexer mpx;
+  /// Creates a closing_manager on a new socket pair, whose other end is the
+  /// last entry of peers.
+  closing_manager_ptr make_closing_manager(close_log_ptr log) {
+    auto [first, second] = UNPACK_EXPRESSION(make_stream_socket_pair());
+    peers.emplace_back(second);
+    return util::make_intrusive<closing_manager>(first, &mpx, std::move(log));
+  }
+
+  checked_uring_multiplexer mpx;
   size_t default_num_socket_managers;
   test_state state;
   util::config cfg;
+  std::vector<socket_guard<stream_socket>> peers;
 };
+
+void send_byte(stream_socket handle) {
+  util::byte_array<1> buf{};
+  ASSERT_EQ(write(handle, buf), 1);
+}
 
 } // namespace
 
@@ -328,6 +439,198 @@ TEST_F(uring_multiplexer_test, releases_managers_on_destruction) {
 TEST_F(uring_multiplexer_test, init_twice) {
   EXPECT_EQ(mpx.init(detail::uring_multiplexer::manager_factory{}, cfg),
             error::already_initialized);
+}
+
+// -- Removal and close reasons ------------------------------------------------
+
+TEST_F(uring_multiplexer_test, handle_close_after_removal) {
+  const auto custom = std::make_error_code(std::errc::protocol_error);
+  const auto no_buffers = std::make_error_code(std::errc::no_buffer_space);
+  const std::vector<
+    std::pair<std::function<manager_result(closing_manager&, operation)>,
+              std::error_code>>
+    cases{
+      {[](closing_manager&, operation) { return manager_result::error; },
+       error::application_failed},
+      {[](closing_manager&, operation) { return manager_result::done; },
+       error::closed_by_application},
+      {[custom](closing_manager& mgr, operation) { return mgr.fail(custom); },
+       custom},
+      // The default of the error verdict keeps a warning
+      {[no_buffers](closing_manager& mgr, operation) {
+         return mgr.fail(no_buffers);
+       },
+       no_buffers},
+  };
+  for (const auto& [on_completion, expected] : cases) {
+    auto log = std::make_shared<close_log>();
+    auto mgr = make_closing_manager(log);
+    mgr->on_completion = on_completion;
+    mpx.add(std::move(mgr), operation::read);
+    send_byte(peers.back().get());
+    ASSERT_TRUE(poll_until([&] { return !log->reasons.empty(); }));
+    EXPECT_EQ(log->reasons, std::vector{expected});
+    EXPECT_EQ(log->num_managers_in_close, default_num_socket_managers);
+    EXPECT_TRUE(log->destroyed);
+  }
+}
+
+TEST_F(uring_multiplexer_test, add_and_shutdown_in_handle_close) {
+  std::vector<close_log_ptr> canceled_logs;
+  std::vector<close_log_ptr> dropped_logs;
+  // Adds a manager that tries to add another one and to shut down again when
+  // the shutdown closes it
+  const auto add_canceled_manager = [&] {
+    canceled_logs.push_back(std::make_shared<close_log>());
+    auto mgr = make_closing_manager(canceled_logs.back());
+    mgr->on_close = [&](closing_manager&) {
+      dropped_logs.push_back(std::make_shared<close_log>());
+      mpx.add(make_closing_manager(dropped_logs.back()), operation::read);
+      mpx.shutdown();
+    };
+    mpx.add(std::move(mgr), operation::read);
+  };
+  add_canceled_manager();
+  add_canceled_manager();
+  auto first_log = std::make_shared<close_log>();
+  auto first = make_closing_manager(first_log);
+  const auto first_peer = peers.back().get();
+  first->on_completion = [](closing_manager&, operation) {
+    return manager_result::error;
+  };
+  first->on_close = [&](closing_manager&) {
+    add_canceled_manager(); // Before the shutdown, so it is registered
+    mpx.shutdown();
+  };
+  mpx.add(std::move(first), operation::read);
+  ASSERT_EQ(mpx.num_socket_managers(), default_num_socket_managers + 3);
+
+  send_byte(first_peer);
+  // The cancelled reads release the managers after the removal
+  const auto all_destroyed = [&] {
+    return std::ranges::all_of(canceled_logs,
+                               [](const auto& log) { return log->destroyed; });
+  };
+  ASSERT_TRUE(poll_until(
+    [&] { return (mpx.num_socket_managers() == 0) && all_destroyed(); }));
+  EXPECT_EQ(first_log->reasons,
+            std::vector<std::error_code>{error::application_failed});
+  ASSERT_EQ(canceled_logs.size(), 3);
+  for (const auto& log : canceled_logs) {
+    EXPECT_EQ(log->reasons,
+              std::vector{std::make_error_code(std::errc::operation_canceled)});
+    EXPECT_EQ(log->num_completions, 0);
+  }
+  ASSERT_EQ(dropped_logs.size(), 3);
+  for (const auto& log : dropped_logs) {
+    EXPECT_TRUE(log->reasons.empty());
+    EXPECT_TRUE(log->destroyed);
+  }
+}
+
+TEST_F(uring_multiplexer_test, closed_manager_is_inert) {
+  auto log = std::make_shared<close_log>();
+  auto mgr = make_closing_manager(log);
+  mgr->on_completion = [](closing_manager&, operation) {
+    return manager_result::error;
+  };
+  mgr->on_close = [](closing_manager& self) {
+    self.register_reading();
+    self.register_writing();
+    EXPECT_EQ(self.mask(), operation::none);
+    self.set_timeout_in(0ms);
+  };
+  mpx.add(mgr, operation::read);
+  send_byte(peers.back().get());
+  ASSERT_TRUE(poll_until([&] { return !log->reasons.empty(); }));
+  std::this_thread::sleep_for(1ms);
+  poll_until([] { return false; }, false, 3);
+  EXPECT_EQ(log->reasons.size(), 1);
+  EXPECT_EQ(log->enabled, std::vector{operation::read});
+  EXPECT_EQ(log->num_timeouts, 0);
+  EXPECT_EQ(mgr->mask(), operation::none);
+  // No submission is left that keeps the manager alive
+  EXPECT_EQ(mgr->ref_count(), 1);
+  EXPECT_FALSE(mpx.shutting_down());
+}
+
+TEST_F(uring_multiplexer_test, init_triggers_close) {
+  {
+    // The only reference is passed to add, which must keep the manager alive
+    const auto err = std::make_error_code(std::errc::invalid_argument);
+    auto log = std::make_shared<close_log>();
+    auto mgr = make_closing_manager(log);
+    mgr->on_init = [err](closing_manager&) { return err; };
+    mpx.add(std::move(mgr), operation::read);
+    EXPECT_EQ(log->reasons, std::vector{err});
+    EXPECT_EQ(log->num_managers_in_close, default_num_socket_managers);
+    EXPECT_TRUE(log->enabled.empty());
+    EXPECT_TRUE(log->destroyed);
+  }
+  {
+    // Enqueueing during init fails to submit, which removes the manager
+    // before it gets enabled for reading
+    auto log = std::make_shared<close_log>();
+    auto mgr = make_closing_manager(log);
+    mgr->on_init = [](closing_manager& self) {
+      self.register_writing();
+      return std::error_code{};
+    };
+    mgr->on_enable = [](closing_manager&, operation) {
+      return manager_result::error;
+    };
+    mpx.add(std::move(mgr), operation::read);
+    EXPECT_EQ(log->reasons,
+              std::vector<std::error_code>{error::submission_failed});
+    EXPECT_EQ(log->enabled, std::vector{operation::write});
+    EXPECT_TRUE(log->destroyed);
+  }
+}
+
+TEST_F(uring_multiplexer_test, init_fails_after_closing_its_manager) {
+  // The shutdown removes the manager, so removing it for the init error must
+  // be harmless and keep the reason that handle_close got
+  auto log = std::make_shared<close_log>();
+  auto mgr = make_closing_manager(log);
+  mgr->on_init = [](closing_manager& self) {
+    self.mpx()->shutdown();
+    return std::make_error_code(std::errc::invalid_argument);
+  };
+  mpx.add(mgr, operation::read);
+  const auto canceled = std::make_error_code(std::errc::operation_canceled);
+  EXPECT_EQ(log->reasons, std::vector{canceled});
+  EXPECT_EQ(mgr->close_reason(), canceled);
+  EXPECT_TRUE(log->enabled.empty());
+}
+
+TEST_F(uring_multiplexer_test, no_completion_after_close) {
+  auto [acceptor, port]
+    = UNPACK_EXPRESSION(make_tcp_accept_socket({v4_address::localhost, 0}));
+  const socket_guard acceptor_guard{acceptor};
+  const socket_guard client{UNPACK_EXPRESSION(
+    make_connected_tcp_stream_socket({v4_address::localhost, port}))};
+  const auto tcp = UNPACK_EXPRESSION(accept(acceptor));
+  const auto udp = UNPACK_EXPRESSION(make_udp_datagram_socket(0)).first;
+  for (const net::socket handle : {net::socket{tcp}, net::socket{udp}}) {
+    // A read stays pending, as nobody sends anything. Polling for writing
+    // completes right away, and its error verdict removes the manager.
+    auto log = std::make_shared<close_log>();
+    auto mgr = util::make_intrusive<closing_manager>(handle, &mpx, log);
+    mgr->on_completion = [](closing_manager&, operation op) {
+      EXPECT_EQ(op, operation::poll_write);
+      return manager_result::error;
+    };
+    mpx.add(mgr, operation::read);
+    mgr->register_writing();
+    mgr = nullptr;
+    ASSERT_TRUE(poll_until([&] { return log->destroyed; }));
+    EXPECT_EQ(log->num_completions, 1);
+    EXPECT_EQ(log->reasons,
+              std::vector<std::error_code>{error::application_failed});
+  }
+  // The destroyed manager closed the TCP connection
+  util::byte_array<1> buf;
+  EXPECT_EQ(read(client.get(), buf), 0);
 }
 
 #endif

@@ -111,3 +111,14 @@ TEST(tcp_socket_test, is_temporary) {
   EXPECT_FALSE(is_temporary({}));
   EXPECT_FALSE(is_temporary(error::invalid_port));
 }
+
+TEST(tcp_socket_test, pending_error) {
+  auto [acceptor, port]
+    = UNPACK_EXPRESSION(make_tcp_accept_socket({v4_address::localhost, 0}));
+  const socket_guard acceptor_guard{acceptor};
+  const socket_guard client{UNPACK_EXPRESSION(
+    make_connected_tcp_stream_socket({v4_address::localhost, port}))};
+  EXPECT_EQ(pending_error(client.get()), std::error_code{});
+  EXPECT_EQ(pending_error(net::socket{invalid_socket_id}),
+            std::error_code(EBADF, std::system_category()));
+}

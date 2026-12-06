@@ -75,6 +75,7 @@ set(LIB_NET_SOURCES
   src/net/uri.cpp
 
   src/net/detail/acceptor.cpp
+  src/net/detail/close_reason.cpp
   src/net/detail/epoll_multiplexer.cpp
   src/net/detail/kqueue_multiplexer.cpp
   src/net/detail/manager_base.cpp
@@ -170,6 +171,7 @@ if (LIB_NET_ENABLE_TESTS)
     test/net/uri.cpp
 
     test/net/detail/acceptor.cpp
+    test/net/detail/close_reason.cpp
     test/net/detail/datagram_dispatcher.cpp
     test/net/detail/datagram_transport.cpp
     test/net/detail/manager_base.cpp

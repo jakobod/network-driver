@@ -111,6 +111,12 @@ bool last_socket_error_is_temporary();
 /// @return A descriptive error message for the last socket error.
 std::string last_socket_error_as_string();
 
+/// @brief Returns the pending error of a socket (SO_ERROR) and clears it.
+/// @param x The socket to query.
+/// @return The pending error as a system error, {} if there is none, or the
+/// error of querying it, e.g., EBADF for a closed socket.
+[[nodiscard]] std::error_code pending_error(socket x) noexcept;
+
 /// @brief Enables or disables nonblocking mode on a socket.
 /// @param x The socket to modify.
 /// @param new_value true to enable nonblocking mode, false to disable.

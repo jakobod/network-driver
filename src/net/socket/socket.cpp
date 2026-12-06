@@ -90,6 +90,18 @@ std::string last_socket_error_as_string() {
   return std::strerror(errno);
 }
 
+std::error_code pending_error(socket x) noexcept {
+  int err = 0;
+  socklen_t len = sizeof(err);
+  if (getsockopt(x.id, SOL_SOCKET, SO_ERROR, &err, &len) != 0) {
+    return {errno, std::system_category()};
+  }
+  if (err == 0) {
+    return {};
+  }
+  return {err, std::system_category()};
+}
+
 std::error_code nonblocking(socket hdl, bool new_value) {
   LOG_DEBUG(
     "nonblocking on ", NET_ARG2("socket", hdl.id), ", ", NET_ARG(new_value));

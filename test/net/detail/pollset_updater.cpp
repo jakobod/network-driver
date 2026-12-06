@@ -43,10 +43,6 @@ class multiplexer_mock : public detail::multiplexer_base {
 public:
   MOCK_METHOD(void, add, (detail::manager_base_ptr, operation), (override));
 
-private:
-  MOCK_METHOD(manager_map::iterator, del, (manager_map::iterator), (override));
-
-public:
   MOCK_METHOD(void, enable, (detail::manager_base&, operation), (override));
   MOCK_METHOD(void,
               disable,
@@ -132,10 +128,6 @@ class uring_multiplexer_mock : public detail::uring_multiplexer {
 public:
   MOCK_METHOD(void, add, (detail::manager_base_ptr, operation), (override));
 
-private:
-  MOCK_METHOD(manager_map::iterator, del, (manager_map::iterator), (override));
-
-public:
   MOCK_METHOD(void, enable, (detail::manager_base&, operation), (override));
   MOCK_METHOD(void,
               disable,

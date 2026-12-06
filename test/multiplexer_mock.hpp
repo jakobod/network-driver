@@ -16,12 +16,6 @@
 struct multiplexer_mock : public net::detail::multiplexer_base {
   void add(net::detail::manager_base_ptr, net::operation) override {}
 
-private:
-  virtual manager_map::iterator del(manager_map::iterator it) override {
-    return std::next(it);
-  }
-
-public:
   void enable(net::detail::manager_base&, net::operation) override {}
 
   void disable(net::detail::manager_base&, net::operation, bool) override {}
